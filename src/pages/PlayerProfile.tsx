@@ -104,11 +104,16 @@ export default function PlayerProfile() {
   const { matches: allMatches, loading: matchesLoading } = useMatches()
   const { currentSeason, pastSeasons } = useSeason()
   const [searchParams, setSearchParams] = useSearchParams()
-  const seasonParam = Number(searchParams.get('season'))
-  const season: SeasonFilterValue = Number.isInteger(seasonParam) && seasonParam > 0 ? seasonParam : 'all'
+  const rawSeasonParam = searchParams.get('season')
+  const seasonParam = Number(rawSeasonParam)
+  // No ?season= means the current season; "all" has to be asked for explicitly
+  const season: SeasonFilterValue =
+    rawSeasonParam === 'all' ? 'all'
+    : Number.isInteger(seasonParam) && seasonParam > 0 ? seasonParam
+    : currentSeason?.seasonNumber ?? 'all'
   const setSeason = (value: SeasonFilterValue) => {
     const next = new URLSearchParams(searchParams)
-    if (value === 'all') next.delete('season')
+    if (value === currentSeason?.seasonNumber) next.delete('season')
     else next.set('season', String(value))
     setSearchParams(next, { replace: true })
   }

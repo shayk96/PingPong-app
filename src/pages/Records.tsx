@@ -54,7 +54,8 @@ export default function Records() {
   const { currentSeason, pastSeasons, loading: seasonLoading } = useSeason()
 
   const today = startOfDay(new Date())
-  const [season, setSeason] = useState<SeasonFilterValue>('all')
+  const [seasonPick, setSeason] = useState<SeasonFilterValue | null>(null)
+  const season: SeasonFilterValue = seasonPick ?? currentSeason?.seasonNumber ?? 'all'
   const [range, setRange] = useState<RangeKey>('all')
   const [customFrom, setCustomFrom] = useState(addDays(today, -30))
   const [customTo, setCustomTo] = useState(today)
@@ -173,7 +174,7 @@ export default function Records() {
 
       <h1 className="text-2xl font-display font-bold text-white mb-1">Record Book</h1>
       <p className="text-sm text-gray-400 mb-4">
-        Every all-time best (and worst) in the league. Tap a name to see the games behind it.
+        Every best (and worst) in the league. Tap a name to see the games behind it.
       </p>
 
       <SeasonFilter
