@@ -776,19 +776,21 @@ export function computeHallOfFame(
     group: 'dominance',
     emoji: '😅',
     title: 'Clutch King',
-    description: 'Most deuce games won',
+    description: `Best win rate in deuce games (min ${MIN_GAMES_FOR_RATE} deuce games)`,
     holders: rank(
       playerIds.flatMap(id => {
         const deuces = byPlayer.get(id)!.filter(isDeuce)
+        if (deuces.length < MIN_GAMES_FOR_RATE) return []
         const wins = deuces.filter(m => m.winnerId === id)
-        if (wins.length === 0) return []
+        const pct = (wins.length / deuces.length) * 100
         return [{
           playerId: id,
           name: name(id),
-          value: wins.length,
-          display: `${wins.length}`,
+          // Equal rates go to whoever played more deuces
+          value: pct + deuces.length * 1e-6,
+          display: `${Math.round(pct)}%`,
           detail: `${wins.length} of ${plural(deuces.length, 'deuce game')}`,
-          matchIds: wins.map(m => m.id),
+          matchIds: deuces.map(m => m.id),
         }]
       }),
     ),
