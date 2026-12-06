@@ -269,7 +269,7 @@ export function computeHallOfFame(
     if (cat.holders.length > 0) cats.push(cat)
   }
 
-  /** Per-player best (or worst) period, for the day/week/month records. */
+  /** Every player's every day/week/month, so one player can hold several spots. */
   const bucketHolders = (
     gran: Granularity,
     metric: (b: Bucket) => number,
@@ -278,21 +278,17 @@ export function computeHallOfFame(
   ): RecordHolder[] => {
     const holders: RecordHolder[] = []
     for (const id of playerIds) {
-      let chosen: Bucket | null = null
       for (const b of periods.get(id)![gran]) {
-        if (!chosen) chosen = b
-        else if (pick === 'max' ? metric(b) > metric(chosen) : metric(b) < metric(chosen)) chosen = b
+        const raw = metric(b)
+        holders.push({
+          playerId: id,
+          name: name(id),
+          value: pick === 'max' ? raw : -raw,
+          display: format(b, raw),
+          detail: `${bucketLabel(b, gran)} · ${plural(b.games, 'game')}`,
+          matchIds: b.matchIds,
+        })
       }
-      if (!chosen) continue
-      const raw = metric(chosen)
-      holders.push({
-        playerId: id,
-        name: name(id),
-        value: pick === 'max' ? raw : -raw,
-        display: format(chosen, raw),
-        detail: `${bucketLabel(chosen, gran)} · ${plural(chosen.games, 'game')}`,
-        matchIds: chosen.matchIds,
-      })
     }
     return holders
   }
