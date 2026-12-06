@@ -225,6 +225,71 @@ export async function endRoom(): Promise<void> {
   await fetch(`${API_URL}/room`, { method: 'DELETE' })
 }
 
+// ============ Cups ============
+
+export type CupStatus = 'active' | 'paused' | 'completed' | 'cancelled'
+
+export interface CupResult {
+  matchId: string
+  winnerId: string
+  loserId: string
+  winnerScore: number
+  loserScore: number
+  at: string
+}
+
+export interface Cup {
+  id: string
+  name: string
+  status: CupStatus
+  seasonNumber: number | null
+  seedIds: string[]
+  slots: (string | null)[]
+  placementMatches: boolean
+  results: Record<string, CupResult>
+  createdAt: string
+  updatedAt: string
+}
+
+async function cupRequest(path: string, init: RequestInit, fallback: string): Promise<Cup> {
+  const res = await fetch(`${API_URL}/cups${path}`, {
+    ...init,
+    headers: { 'Content-Type': 'application/json' },
+  })
+  if (!res.ok) {
+    const error = await res.json().catch(() => ({}))
+    throw new Error(error.error || fallback)
+  }
+  return res.json()
+}
+
+export async function fetchCups(): Promise<Cup[]> {
+  const res = await fetch(`${API_URL}/cups`)
+  if (!res.ok) throw new Error('Failed to fetch cups')
+  return res.json()
+}
+
+export function createCup(data: {
+  name: string
+  seedIds: string[]
+  slots: (string | null)[]
+  placementMatches: boolean
+}) {
+  return cupRequest('', { method: 'POST', body: JSON.stringify(data) }, 'Failed to create cup')
+}
+
+export function setCupStatus(cupId: string, status: CupStatus) {
+  return cupRequest(`/${cupId}`, { method: 'PATCH', body: JSON.stringify({ status }) }, 'Failed to update cup')
+}
+
+export function saveCupResult(cupId: string, key: string, result: Omit<CupResult, 'at'>) {
+  return cupRequest(`/${cupId}/results`, { method: 'POST', body: JSON.stringify({ key, ...result }) }, 'Failed to save cup result')
+}
+
+export function removeCupResult(cupId: string, key: string) {
+  return cupRequest(`/${cupId}/results/${key}`, { method: 'DELETE' }, 'Failed to undo cup result')
+}
+
 // ============ Health Check ============
 
 export async function checkHealth() {

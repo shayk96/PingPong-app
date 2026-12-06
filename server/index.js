@@ -165,6 +165,22 @@ const EloHistory = mongoose.model('EloHistory', eloHistorySchema)
 const Season = mongoose.model('Season', seasonSchema)
 const Room = mongoose.model('Room', roomSchema)
 
+// Knockout cup. The bracket is derived on the client from `slots` (first-round draw,
+// null = bye) and `results` (keyed by bracket match key).
+const cupSchema = new mongoose.Schema({
+  id: { type: String, required: true, unique: true },
+  name: String,
+  status: { type: String, default: 'active' }, // active | paused | completed | cancelled
+  seasonNumber: Number,
+  seedIds: [String],
+  slots: { type: [mongoose.Schema.Types.Mixed], default: [] },
+  placementMatches: { type: Boolean, default: false },
+  results: { type: mongoose.Schema.Types.Mixed, default: {} },
+  createdAt: { type: Date, default: Date.now },
+  updatedAt: { type: Date, default: Date.now },
+}, { minimize: false })
+const Cup = mongoose.model('Cup', cupSchema)
+
 // Generate unique ID
 function generateId() {
   return Date.now().toString(36) + Math.random().toString(36).substr(2)
@@ -1097,6 +1113,113 @@ app.delete('/api/room', async (req, res) => {
     res.json({ success: true })
   } catch (err) {
     res.status(500).json({ error: 'Failed to end rooms' })
+  }
+})
+
+// ============ Cup Endpoints ============
+
+const CUP_STATUSES = ['active', 'paused', 'completed', 'cancelled']
+const CUP_KEY_RE = /^\d+-\d+-\d+$/
+
+function cupJson(cup) {
+  const obj = cup.toObject ? cup.toObject() : cup
+  delete obj._id
+  delete obj.__v
+  return obj
+}
+
+app.get('/api/cups', async (req, res) => {
+  try {
+    const cups = await Cup.find().sort({ createdAt: -1 }).limit(30)
+    res.json(cups.map(cupJson))
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to fetch cups' })
+  }
+})
+
+app.post('/api/cups', async (req, res) => {
+  const { name, seedIds, slots, placementMatches } = req.body
+  if (!Array.isArray(slots) || slots.length < 2 || (slots.length & (slots.length - 1)) !== 0) {
+    return res.status(400).json({ error: 'Invalid bracket' })
+  }
+  const playerIds = slots.filter(Boolean)
+  if (playerIds.length < 3 || new Set(playerIds).size !== playerIds.length) {
+    return res.status(400).json({ error: 'A cup needs at least 3 different players' })
+  }
+  try {
+    const open = await Cup.findOne({ status: { $in: ['active', 'paused'] } })
+    if (open) return res.status(409).json({ error: 'Another cup is still open — finish or cancel it first' })
+    const known = await User.countDocuments({ id: { $in: playerIds } })
+    if (known !== playerIds.length) return res.status(400).json({ error: 'Unknown player in bracket' })
+    const season = await Season.findOne({ isActive: true })
+    const cup = await Cup.create({
+      id: generateId(),
+      name: String(name || '').trim().slice(0, 60) || 'Cup',
+      seasonNumber: season ? season.seasonNumber : null,
+      seedIds: Array.isArray(seedIds) ? seedIds.slice(0, 4) : [],
+      slots: slots.map(s => s || null),
+      placementMatches: !!placementMatches,
+      results: {},
+    })
+    res.json(cupJson(cup))
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to create cup' })
+  }
+})
+
+app.patch('/api/cups/:id', async (req, res) => {
+  const { status } = req.body
+  if (!CUP_STATUSES.includes(status)) return res.status(400).json({ error: 'Invalid status' })
+  try {
+    const cup = await Cup.findOneAndUpdate(
+      { id: req.params.id, status: { $in: ['active', 'paused'] } },
+      { status, updatedAt: new Date() },
+      { new: true }
+    )
+    if (!cup) return res.status(404).json({ error: 'Cup not found or already closed' })
+    res.json(cupJson(cup))
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to update cup' })
+  }
+})
+
+// Record a bracket result; refuses if the slot was already scored (e.g. from another device)
+app.post('/api/cups/:id/results', async (req, res) => {
+  const { key, matchId, winnerId, loserId, winnerScore, loserScore } = req.body
+  if (!CUP_KEY_RE.test(key || '') || !matchId || !winnerId || !loserId) {
+    return res.status(400).json({ error: 'Invalid result' })
+  }
+  try {
+    const cup = await Cup.findOneAndUpdate(
+      { id: req.params.id, status: 'active', [`results.${key}`]: { $exists: false } },
+      {
+        $set: {
+          [`results.${key}`]: { matchId, winnerId, loserId, winnerScore, loserScore, at: new Date() },
+          updatedAt: new Date(),
+        },
+      },
+      { new: true }
+    )
+    if (!cup) return res.status(409).json({ error: 'This cup game was already scored, or the cup is not running' })
+    res.json(cupJson(cup))
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to save cup result' })
+  }
+})
+
+app.delete('/api/cups/:id/results/:key', async (req, res) => {
+  const { key } = req.params
+  if (!CUP_KEY_RE.test(key)) return res.status(400).json({ error: 'Invalid key' })
+  try {
+    const cup = await Cup.findOneAndUpdate(
+      { id: req.params.id, status: { $in: ['active', 'paused', 'completed'] } },
+      { $unset: { [`results.${key}`]: '' }, $set: { status: 'active', updatedAt: new Date() } },
+      { new: true }
+    )
+    if (!cup) return res.status(404).json({ error: 'Cup not found' })
+    res.json(cupJson(cup))
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to undo cup result' })
   }
 })
 

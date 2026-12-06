@@ -10,6 +10,7 @@ import RangeScoreboard from './pages/RangeScoreboard'
 import Records from './pages/Records'
 import SeasonHistory from './pages/SeasonHistory'
 import Rules from './pages/Rules'
+import Cup from './pages/Cup'
 
 function App() {
   return (
@@ -26,6 +27,7 @@ function App() {
         <Route path="records" element={<Records />} />
         <Route path="seasons" element={<SeasonHistory />} />
         <Route path="rules" element={<Rules />} />
+        <Route path="cup" element={<Cup />} />
       </Route>
       
       {/* Catch all */}

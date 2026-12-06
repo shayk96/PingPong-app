@@ -254,6 +254,16 @@ export default function Rules() {
         </ul>
       </Section>
 
+      <Section emoji="🏆" title="Cup">
+        <ul className="list-disc pl-5 space-y-1">
+          <li>A knockout bracket for any players you pick — active or inactive.</li>
+          <li>The top 4 by league table are seeded apart and can only meet from the semi-finals on; everyone else is drawn at random. If the numbers don't fill the bracket, top seeds get the byes.</li>
+          <li>Optionally play for every place (3–4, 5–6, 7–8…).</li>
+          <li>Every cup game is a normal match and counts for ELO and the season.</li>
+          <li>The cup can be paused, continued or cancelled at any time — games already played stay in the season.</li>
+        </ul>
+      </Section>
+
       <Section emoji="🏅" title="Badges">
         <Table
           head={['Badge', 'Meaning']}
