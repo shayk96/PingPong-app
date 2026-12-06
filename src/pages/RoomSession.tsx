@@ -5,7 +5,7 @@ import { useMatches } from '../hooks/useMatches'
 import { useLeaderboard } from '../hooks/useStats'
 import { useSeason } from '../hooks/useSeason'
 import { lastSeasonBadges, filterBySeason } from '../lib/seasons'
-import { validateMatch } from '../lib/validation'
+import { validateMatch, applyScoreInput, type ScoreSide } from '../lib/validation'
 import { LeaderboardTable } from '../components/leaderboard/LeaderboardTable'
 import { Button, ToastContainer, useToast } from '../components/ui'
 import { saveRoom as apiSaveRoom, fetchActiveRoom as apiFetchActiveRoom, endRoom as apiEndRoom } from '../lib/api'
@@ -65,6 +65,13 @@ export default function RoomSession() {
   const [currentMatchIndex, setCurrentMatchIndex] = useState(0)
   const [scoreA, setScoreA] = useState('')
   const [scoreB, setScoreB] = useState('')
+  const autoScoreSide = useRef<ScoreSide | null>(null)
+  const typeScore = (side: ScoreSide, value: string) => {
+    const { scores, autoSide } = applyScoreInput(side, value, { A: scoreA, B: scoreB }, autoScoreSide.current)
+    autoScoreSide.current = autoSide
+    setScoreA(scores.A)
+    setScoreB(scores.B)
+  }
   const [luckyA, setLuckyA] = useState('')
   const [luckyB, setLuckyB] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -1282,7 +1289,7 @@ export default function RoomSession() {
                 min="0"
                 max="30"
                 value={scoreA}
-                onChange={e => setScoreA(e.target.value)}
+                onChange={e => typeScore('A', e.target.value)}
                 onKeyDown={e => {
                   if (e.key === 'Enter' && scoreA && scoreB) handleSubmitScore()
                 }}
@@ -1296,7 +1303,7 @@ export default function RoomSession() {
                 min="0"
                 max="30"
                 value={scoreB}
-                onChange={e => setScoreB(e.target.value)}
+                onChange={e => typeScore('B', e.target.value)}
                 onKeyDown={e => {
                   if (e.key === 'Enter' && scoreA && scoreB) handleSubmitScore()
                 }}

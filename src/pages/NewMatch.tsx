@@ -9,7 +9,7 @@ import { usePlayers } from '../hooks/usePlayers'
 import { useMatches } from '../hooks/useMatches'
 import { useSeason } from '../hooks/useSeason'
 import { classifyActivity } from '../hooks/useStats'
-import { validateMatch } from '../lib/validation'
+import { validateMatch, applyScoreInput, type ScoreSide } from '../lib/validation'
 import { expectedScore } from '../lib/elo'
 import { luckyRate, simulateGame, type PredictedGame } from '../lib/prediction'
 import { ToastContainer, useToast, Button } from '../components/ui'
@@ -20,6 +20,7 @@ interface GameEntry {
   playerBScore: string
   playerALucky: string
   playerBLucky: string
+  autoSide?: ScoreSide | null
 }
 
 export default function NewMatch() {
@@ -88,8 +89,18 @@ export default function NewMatch() {
     }
   }, [playerA, playerB, matches])
 
-  const updateGame = (index: number, field: keyof GameEntry, value: string) => {
-    setGames(prev => prev.map((g, i) => i === index ? { ...g, [field]: value } : g))
+  const updateGame = (index: number, field: Exclude<keyof GameEntry, 'autoSide'>, value: string) => {
+    setGames(prev => prev.map((g, i) => {
+      if (i !== index) return g
+      if (field !== 'playerAScore' && field !== 'playerBScore') return { ...g, [field]: value }
+      const { scores, autoSide } = applyScoreInput(
+        field === 'playerAScore' ? 'A' : 'B',
+        value,
+        { A: g.playerAScore, B: g.playerBScore },
+        g.autoSide ?? null,
+      )
+      return { ...g, playerAScore: scores.A, playerBScore: scores.B, autoSide }
+    }))
     setGameErrors(prev => prev.map((e, i) => i === index ? null : e))
   }
 

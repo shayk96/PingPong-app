@@ -140,3 +140,30 @@ export function getScoreExamples(matchType: 11): string[] {
   return ['11-8', '11-9', '12-10', '13-11']
 }
 
+export type ScoreSide = 'A' | 'B'
+
+/**
+ * Apply a typed score. A losing score (0–9) fills the empty opponent box with 11;
+ * if the score later stops being a losing one (e.g. "1" becomes "10"), that fill is undone.
+ * `autoSide` remembers which box was filled for the user, so their own entries are never touched.
+ */
+export function applyScoreInput(
+  side: ScoreSide,
+  value: string,
+  scores: Record<ScoreSide, string>,
+  autoSide: ScoreSide | null,
+): { scores: Record<ScoreSide, string>; autoSide: ScoreSide | null } {
+  const other: ScoreSide = side === 'A' ? 'B' : 'A'
+  const next = { ...scores, [side]: value }
+  const otherIsAuto = autoSide === other && scores[other] === '11'
+  const losing = /^\d+$/.test(value) && Number(value) < 10
+  if (losing && (scores[other] === '' || otherIsAuto)) {
+    next[other] = '11'
+    return { scores: next, autoSide: other }
+  }
+  if (!losing && otherIsAuto) {
+    next[other] = ''
+  }
+  return { scores: next, autoSide: null }
+}
+

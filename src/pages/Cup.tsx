@@ -5,7 +5,7 @@ import { useMatches } from '../hooks/useMatches'
 import { useSeason } from '../hooks/useSeason'
 import { useLeaderboard, activePlayerIds } from '../hooks/useStats'
 import { isRetiredIn } from '../lib/seasons'
-import { validateMatch } from '../lib/validation'
+import { validateMatch, applyScoreInput, type ScoreSide } from '../lib/validation'
 import {
   fetchCups,
   createCup,
@@ -528,6 +528,13 @@ function ScoreModal({
 }) {
   const [scoreA, setScoreA] = useState('')
   const [scoreB, setScoreB] = useState('')
+  const [autoSide, setAutoSide] = useState<ScoreSide | null>(null)
+  const typeScore = (side: ScoreSide, value: string) => {
+    const next = applyScoreInput(side, value, { A: scoreA, B: scoreB }, autoSide)
+    setScoreA(next.scores.A)
+    setScoreB(next.scores.B)
+    setAutoSide(next.autoSide)
+  }
   const [luckyA, setLuckyA] = useState('')
   const [luckyB, setLuckyB] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -579,9 +586,9 @@ function ScoreModal({
         </div>
       </div>
       <div className="grid gap-3 items-center" style={{ gridTemplateColumns: '1fr auto 1fr' }}>
-        <input type="number" min="0" max="30" value={scoreA} onChange={e => setScoreA(e.target.value)} className={scoreClass} placeholder="0" autoFocus />
+        <input type="number" min="0" max="30" value={scoreA} onChange={e => typeScore('A', e.target.value)} className={scoreClass} placeholder="0" autoFocus />
         <span className="text-gray-500 font-medium">–</span>
-        <input type="number" min="0" max="30" value={scoreB} onChange={e => setScoreB(e.target.value)} className={scoreClass} placeholder="0"
+        <input type="number" min="0" max="30" value={scoreB} onChange={e => typeScore('B', e.target.value)} className={scoreClass} placeholder="0"
           onKeyDown={e => { if (e.key === 'Enter' && scoreA && scoreB) submit() }} />
       </div>
       <div className="mt-2 grid gap-3 items-center" style={{ gridTemplateColumns: '1fr auto 1fr' }}>
