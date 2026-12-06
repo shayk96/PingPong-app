@@ -236,6 +236,15 @@ export default function Rules() {
         </ul>
       </Section>
 
+      <Section emoji="⚖️" title="Ties">
+        <p>If players finish level on ELO — on the leaderboard and for the season podium:</p>
+        <ul className="list-disc pl-5 space-y-1">
+          <li><b className="text-white">Two players</b> — whoever won more of their head-to-head games this season.</li>
+          <li><b className="text-white">Three or more</b> — higher win rate this season.</li>
+          <li>Still level? Higher win rate, then more games played.</li>
+        </ul>
+      </Section>
+
       <Section emoji="🏓" title="Games">
         <ul className="list-disc pl-5 space-y-1">
           <li>Games are to <b className="text-white">11, win by 2</b>.</li>

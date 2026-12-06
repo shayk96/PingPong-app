@@ -152,23 +152,26 @@ export default function PlayerProfile() {
     return entry?.rank || 0
   }, [leaderboard, id])
 
-  const seasonBadge = useMemo(() => (id ? lastSeasonBadges(pastSeasons).get(id) : undefined), [pastSeasons, id])
+  const seasonBadge = useMemo(
+    () => (id ? lastSeasonBadges(pastSeasons, allMatches).get(id) : undefined),
+    [pastSeasons, allMatches, id],
+  )
 
   // How this player finished the selected (completed) season
   const seasonFinish = useMemo(() => {
     if (season === 'all' || !id) return null
     const s = pastSeasons.find(p => p.seasonNumber === season)
     if (!s) return null
-    return seasonStandings(s).find(p => p.playerId === id) ?? null
-  }, [season, pastSeasons, id])
+    return seasonStandings(s, allMatches).find(p => p.playerId === id) ?? null
+  }, [season, pastSeasons, allMatches, id])
 
   // How this player finished the most recently completed season
   const lastSeasonFinish = useMemo(() => {
     if (!id || pastSeasons.length === 0) return null
     const last = pastSeasons.reduce((a, b) => (b.seasonNumber > a.seasonNumber ? b : a))
-    const entry = seasonStandings(last).find(p => p.playerId === id)
+    const entry = seasonStandings(last, allMatches).find(p => p.playerId === id)
     return entry ? { ...entry, seasonNumber: last.seasonNumber } : null
-  }, [pastSeasons, id])
+  }, [pastSeasons, allMatches, id])
 
   // Load ELO history
   useEffect(() => {

@@ -32,7 +32,7 @@ export default function SeasonHistory() {
 
   const nameOf = useMemo(() => new Map(players.map(p => [p.id, p.displayName])), [players])
 
-  const standings = useMemo(() => (season ? seasonStandings(season) : []), [season])
+  const standings = useMemo(() => (season ? seasonStandings(season, matches) : []), [season, matches])
   const ranked = standings.filter(s => s.rank !== null)
   const provisional = standings.filter(s => s.rank === null)
   const podium = ranked.slice(0, 3)

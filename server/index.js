@@ -68,6 +68,40 @@ function isRetiredIn(player, seasonNumber) {
   return player.retiredFromSeason != null && seasonNumber >= player.retiredFromSeason
 }
 
+/**
+ * Sort season standings by ELO. Two players level on ELO are split by their
+ * head-to-head wins that season; ties of three or more (or a level head-to-head)
+ * go to win rate, then games played. Keep in sync with src/lib/tiebreak.ts.
+ */
+function sortStandings(entries, seasonMatches) {
+  const games = e => e.wins + e.losses
+  const winRate = e => (games(e) > 0 ? e.wins / games(e) : 0)
+  const byElo = [...entries].sort((a, b) => b.eloRating - a.eloRating)
+  const result = []
+  for (let i = 0; i < byElo.length;) {
+    let j = i
+    while (j < byElo.length && byElo[j].eloRating === byElo[i].eloRating) j++
+    const group = byElo.slice(i, j)
+    const h2h = {}
+    if (group.length === 2) {
+      const [a, b] = group.map(e => e.playerId)
+      for (const m of seasonMatches) {
+        if ((m.winnerId === a && m.loserId === b) || (m.winnerId === b && m.loserId === a)) {
+          h2h[m.winnerId] = (h2h[m.winnerId] || 0) + 1
+        }
+      }
+    }
+    group.sort((x, y) =>
+      (h2h[y.playerId] || 0) - (h2h[x.playerId] || 0) ||
+      winRate(y) - winRate(x) ||
+      games(y) - games(x)
+    )
+    result.push(...group)
+    i = j
+  }
+  return result
+}
+
 const matchSchema = new mongoose.Schema({
   id: { type: String, required: true, unique: true },
   playerAId: { type: String, required: true },
@@ -189,25 +223,18 @@ async function checkAndEndSeason() {
       if (seasonStats[m.loserId]) seasonStats[m.loserId].losses++
     }
 
-    const eligiblePlayers = players.filter(p => {
-      const s = seasonStats[p.id]
-      return s && (s.wins + s.losses) >= 5
-    })
-
-    let winner = null
-    if (eligiblePlayers.length > 0) {
-      winner = eligiblePlayers.sort((a, b) => b.eloRating - a.eloRating)[0]
-    }
-
-    const finalStandings = players
-      .sort((a, b) => b.eloRating - a.eloRating)
-      .map(p => ({
+    const finalStandings = sortStandings(
+      players.map(p => ({
         playerId: p.id,
         displayName: p.displayName,
         eloRating: p.eloRating,
         wins: seasonStats[p.id]?.wins || 0,
         losses: seasonStats[p.id]?.losses || 0
-      }))
+      })),
+      seasonMatches
+    )
+    const champion = sortStandings(finalStandings.filter(s => s.wins + s.losses >= 5), seasonMatches)[0]
+    const winner = champion ? { id: champion.playerId, displayName: champion.displayName } : null
 
     currentSeason.isActive = false
     currentSeason.endedAt = new Date()
@@ -950,27 +977,19 @@ app.post('/api/seasons/end', async (req, res) => {
       if (seasonStats[m.loserId]) seasonStats[m.loserId].losses++
     }
 
-    // Determine winner: highest ELO among established players (5+ season games)
-    const eligiblePlayers = players.filter(p => {
-      const s = seasonStats[p.id]
-      return s && (s.wins + s.losses) >= 5
-    })
-
-    let winner = null
-    if (eligiblePlayers.length > 0) {
-      winner = eligiblePlayers.sort((a, b) => b.eloRating - a.eloRating)[0]
-    }
-
-    // Save final standings snapshot
-    const finalStandings = players
-      .sort((a, b) => b.eloRating - a.eloRating)
-      .map(p => ({
+    // Final standings snapshot; champion = top established player (5+ season games)
+    const finalStandings = sortStandings(
+      players.map(p => ({
         playerId: p.id,
         displayName: p.displayName,
         eloRating: p.eloRating,
         wins: seasonStats[p.id]?.wins || 0,
         losses: seasonStats[p.id]?.losses || 0
-      }))
+      })),
+      seasonMatches
+    )
+    const champion = sortStandings(finalStandings.filter(s => s.wins + s.losses >= 5), seasonMatches)[0]
+    const winner = champion ? { id: champion.playerId, displayName: champion.displayName } : null
 
     // End current season
     currentSeason.isActive = false
@@ -1360,7 +1379,7 @@ async function recalculateAllElo() {
       }
 
       if (seasonObj && !seasonObj.isActive) {
-        await rewriteFinalStandings(seasonObj, players, playerState, seasonRecord)
+        await rewriteFinalStandings(seasonObj, players, playerState, seasonRecord, seasonMatches)
       }
     }
     
@@ -1432,19 +1451,21 @@ async function replayMatch(match, playerState, historyEntries) {
  * After replaying a closed season, store the recomputed closing ratings and
  * re-derive its champion with the same 5-game rule used when seasons end.
  */
-async function rewriteFinalStandings(seasonObj, players, playerState, seasonRecord) {
-  const finalStandings = players
-    .filter(p => playerState[p.id] && !isRetiredIn(p, seasonObj.seasonNumber))
-    .map(p => ({
-      playerId: p.id,
-      displayName: p.displayName,
-      eloRating: playerState[p.id].eloRating,
-      wins: seasonRecord[p.id]?.wins || 0,
-      losses: seasonRecord[p.id]?.losses || 0,
-    }))
-    .sort((a, b) => b.eloRating - a.eloRating)
+async function rewriteFinalStandings(seasonObj, players, playerState, seasonRecord, seasonMatches) {
+  const finalStandings = sortStandings(
+    players
+      .filter(p => playerState[p.id] && !isRetiredIn(p, seasonObj.seasonNumber))
+      .map(p => ({
+        playerId: p.id,
+        displayName: p.displayName,
+        eloRating: playerState[p.id].eloRating,
+        wins: seasonRecord[p.id]?.wins || 0,
+        losses: seasonRecord[p.id]?.losses || 0,
+      })),
+    seasonMatches
+  )
 
-  const champion = finalStandings.find(s => s.wins + s.losses >= 5) || null
+  const champion = sortStandings(finalStandings.filter(s => s.wins + s.losses >= 5), seasonMatches)[0] || null
   const previousWinnerId = seasonObj.winnerId
 
   seasonObj.finalStandings = finalStandings

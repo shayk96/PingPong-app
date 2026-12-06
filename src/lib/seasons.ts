@@ -7,6 +7,7 @@
  */
 
 import type { Match, Season, User } from '../types'
+import { sortByEloWithTiebreak } from './tiebreak'
 
 export const MIN_SEASON_GAMES = 5
 
@@ -46,7 +47,8 @@ export function filterBySeason<T extends Match>(matches: T[], season: SeasonFilt
 }
 
 /** Ranked players first (by final ELO), then provisional ones. */
-export function seasonStandings(season: Season): SeasonPlacement[] {
+/** `matches` (any seasons) feed the head-to-head tiebreak for players level on ELO */
+export function seasonStandings(season: Season, matches: Match[] = []): SeasonPlacement[] {
   const rows = season.finalStandings.map(s => ({
     playerId: s.playerId,
     displayName: s.displayName,
@@ -55,16 +57,19 @@ export function seasonStandings(season: Season): SeasonPlacement[] {
     losses: s.losses,
     games: s.wins + s.losses,
   }))
+  const seasonMatches = matches.filter(m => matchSeason(m) === season.seasonNumber)
+  const sortRows = (list: typeof rows) =>
+    sortByEloWithTiebreak(
+      list,
+      r => ({ id: r.playerId, elo: r.eloRating, wins: r.wins, losses: r.losses }),
+      seasonMatches,
+    )
 
-  const ranked = rows
-    .filter(r => r.games >= MIN_SEASON_GAMES)
-    .sort((a, b) => b.eloRating - a.eloRating)
-    .map((r, i) => ({ ...r, rank: i + 1 }))
-
-  const provisional = rows
-    .filter(r => r.games > 0 && r.games < MIN_SEASON_GAMES)
-    .sort((a, b) => b.eloRating - a.eloRating)
-    .map(r => ({ ...r, rank: null }))
+  const ranked = sortRows(rows.filter(r => r.games >= MIN_SEASON_GAMES)).map((r, i) => ({ ...r, rank: i + 1 }))
+  const provisional = sortRows(rows.filter(r => r.games > 0 && r.games < MIN_SEASON_GAMES)).map(r => ({
+    ...r,
+    rank: null,
+  }))
 
   return [...ranked, ...provisional]
 }
@@ -73,11 +78,11 @@ export function seasonStandings(season: Season): SeasonPlacement[] {
  * Badges carried into the current season: the podium of the most recently
  * completed season. They roll over automatically when the next season ends.
  */
-export function lastSeasonBadges(pastSeasons: Season[]): Map<string, SeasonBadge> {
+export function lastSeasonBadges(pastSeasons: Season[], matches: Match[] = []): Map<string, SeasonBadge> {
   const map = new Map<string, SeasonBadge>()
   const last = [...pastSeasons].sort((a, b) => b.seasonNumber - a.seasonNumber)[0]
   if (!last) return map
-  for (const p of seasonStandings(last)) {
+  for (const p of seasonStandings(last, matches)) {
     if (p.rank !== null && p.rank <= 3) {
       map.set(p.playerId, { rank: p.rank as PodiumRank, seasonNumber: last.seasonNumber })
     }

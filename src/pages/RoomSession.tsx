@@ -41,7 +41,7 @@ export default function RoomSession() {
   const { matches: globalMatches, createMatch, undoMatch, refresh: refreshMatches } = useMatches()
   const { currentSeason, pastSeasons } = useSeason()
   const leaderboard = useLeaderboard(players, globalMatches, false, currentSeason?.seasonNumber)
-  const seasonBadges = useMemo(() => lastSeasonBadges(pastSeasons), [pastSeasons])
+  const seasonBadges = useMemo(() => lastSeasonBadges(pastSeasons, globalMatches), [pastSeasons, globalMatches])
   const seasonMatches = useMemo(
     () => (currentSeason ? filterBySeason(globalMatches, currentSeason.seasonNumber) : globalMatches),
     [globalMatches, currentSeason],

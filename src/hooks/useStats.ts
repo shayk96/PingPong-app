@@ -7,6 +7,7 @@ import { useMemo } from 'react'
 import type { Match, User, UserStats, OpponentStat, LeaderboardEntry } from '../types'
 import { computePlayerStreaks } from '../lib/streaks'
 import { isRetiredIn } from '../lib/seasons'
+import { sortByEloWithTiebreak } from '../lib/tiebreak'
 
 /**
  * Calculate comprehensive stats for a single player
@@ -200,7 +201,23 @@ export function useLeaderboard(
         (includeInactive || !inactiveIds.has(p.id))
     )
 
-    const sortedPlayers = [...playersToRank].sort((a, b) => b.eloRating - a.eloRating)
+    // Tiebreaks are decided among ranked players only, so unranked ones are sorted apart
+    // and merged back by ELO (ranked first when level).
+    const seasonMatches =
+      seasonNumber === undefined ? matches : matches.filter(m => (m.seasonNumber ?? 1) === seasonNumber)
+    const isRanked = (p: User) => {
+      const r = recordOf(p)
+      return r.wins + r.losses >= MIN_GAMES_FOR_RANKING
+    }
+    const sortGroup = (list: User[]) =>
+      sortByEloWithTiebreak(list, p => ({ id: p.id, elo: p.eloRating, ...recordOf(p) }), seasonMatches)
+    const ranked = sortGroup(playersToRank.filter(isRanked))
+    const unranked = sortGroup(playersToRank.filter(p => !isRanked(p)))
+    const sortedPlayers: User[] = []
+    while (ranked.length || unranked.length) {
+      if (!unranked.length || (ranked.length && ranked[0].eloRating >= unranked[0].eloRating)) sortedPlayers.push(ranked.shift()!)
+      else sortedPlayers.push(unranked.shift()!)
+    }
 
     const recentMatches = [...matches].sort(
       (a, b) => b.createdAt.getTime() - a.createdAt.getTime()

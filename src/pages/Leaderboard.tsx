@@ -40,7 +40,7 @@ export default function Leaderboard() {
     [matches, currentSeason],
   )
   const inactiveCount = useMemo(() => fullLeaderboard.filter(e => e.isInactive).length, [fullLeaderboard])
-  const seasonBadges = useMemo(() => lastSeasonBadges(pastSeasons), [pastSeasons])
+  const seasonBadges = useMemo(() => lastSeasonBadges(pastSeasons, matches), [pastSeasons, matches])
   const lastPodium = useMemo(
     () =>
       [...seasonBadges.entries()]
