@@ -219,7 +219,7 @@ export default function Rules() {
 
       <Section emoji="🗓️" title="Seasons">
         <ul className="list-disc pl-5 space-y-1">
-          <li>Seasons last about three months.{currentSeason?.endsAt && <> Season {currentSeason.seasonNumber} ends on <b className="text-white">{formatDay(currentSeason.endsAt)}</b>.</>}</li>
+          <li>Seasons last about three months.{currentSeason?.endsAt && <> The last day to play in Season {currentSeason.seasonNumber} is <b className="text-white">{formatDay(currentSeason.endsAt)}</b>.</>}</li>
           <li>When a season ends, everyone's ELO resets to {START_ELO}. Wins, losses and records are kept.</li>
           <li>The champion is the highest ELO among players with {MIN_SEASON_GAMES}+ games that season.</li>
           <li>The top 3 wear a badge for the whole next season: {PODIUM_MEDALS[1]} champion, {PODIUM_MEDALS[2]} 2nd, {PODIUM_MEDALS[3]} 3rd.</li>

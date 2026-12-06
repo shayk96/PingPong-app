@@ -191,7 +191,7 @@ function isPlayerInactive(lastPlayedAt) {
 // Season end dates by season number (end of the given day, inclusive)
 const SEASON_END_DATES = {
   1: new Date('2026-09-24T23:59:59'),
-  2: new Date('2026-12-24T23:59:59'),
+  2: new Date('2026-12-23T23:59:59+02:00'), // last day to play is 23 Dec (Israel time)
   3: new Date('2027-03-25T23:59:59'),
   4: new Date('2027-06-17T23:59:59'),
   5: new Date('2027-09-23T23:59:59'),
