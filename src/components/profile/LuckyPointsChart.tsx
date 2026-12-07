@@ -10,7 +10,7 @@ import {
 } from 'chart.js'
 import { Line } from 'react-chartjs-2'
 import { luckyTrackingStart } from '../../lib/hallOfFame'
-import type { Match, User } from '../../types'
+import type { Match, Season, User } from '../../types'
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Tooltip, Legend)
 
@@ -45,6 +45,22 @@ function periodOf(m: Match, gran: Granularity): { key: number; label: string } {
   return { key: start.getTime(), label }
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000
+const SEASON_UNIT_DAYS = { day: 1, week: 7, month: 30 } as const
+
+/** Day/week/month number counted from the start of the match's season (months are 30-day blocks) */
+function seasonPeriodOf(m: Match, gran: Exclude<Granularity, 'season'>, seasonStart: Date): { key: number; label: string } {
+  const start = new Date(seasonStart.getFullYear(), seasonStart.getMonth(), seasonStart.getDate()).getTime()
+  const d = new Date(m.createdAt)
+  const day = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() - start) / DAY_MS)
+  const n = Math.floor(Math.max(0, day) / SEASON_UNIT_DAYS[gran]) + 1
+  return { key: n, label: `${gran === 'day' ? 'Day' : gran === 'week' ? 'Wk' : 'Month'} ${n}` }
+}
+
+function fade(color: string, alpha: number): string {
+  return color.replace('rgb', 'rgba').replace(')', `, ${alpha})`)
+}
+
 /** Least-squares slope over the period index, ignoring periods without games */
 function trend(values: (number | null)[]): { slope: number; line: (number | null)[] } | null {
   const pts = values.flatMap((v, i) => (v === null ? [] : [[i, v] as const]))
@@ -72,6 +88,8 @@ export function LuckyPointsChart({
   players,
   matches,
   allMatches,
+  seasons,
+  seasonNumber,
 }: {
   player: User
   players: User[]
@@ -79,19 +97,35 @@ export function LuckyPointsChart({
   matches: Match[]
   /** Full history, used for the per-season view */
   allMatches: Match[]
+  seasons: Season[]
+  /** The season shown on the page (current season when viewing all), compared with the one before it */
+  seasonNumber: number | undefined
 }) {
   const [gran, setGran] = useState<Granularity>('week')
   const [metric, setMetric] = useState<Metric>('pct')
   const [showUnlucky, setShowUnlucky] = useState(false)
   const [showSlope, setShowSlope] = useState(false)
+  const [vsLastSeason, setVsLastSeason] = useState(false)
   const [compareIds, setCompareIds] = useState<string[]>([])
   const [picking, setPicking] = useState(false)
 
+  const seasonStarts = useMemo(
+    () => new Map(seasons.map(s => [s.seasonNumber, new Date(s.startedAt)])),
+    [seasons],
+  )
+  const lastSeasonNumber = seasonNumber !== undefined && seasonStarts.has(seasonNumber - 1) ? seasonNumber - 1 : undefined
+  const seasonMode = vsLastSeason && gran !== 'season' && seasonNumber !== undefined && lastSeasonNumber !== undefined
+
   const source = useMemo(() => {
-    const pool = gran === 'season' ? allMatches : matches
+    const pool = seasonMode
+      ? allMatches.filter(m => {
+          const n = m.seasonNumber ?? 1
+          return n === seasonNumber || n === lastSeasonNumber
+        })
+      : gran === 'season' ? allMatches : matches
     const start = luckyTrackingStart(allMatches)
     return start === null ? [] : pool.filter(m => new Date(m.createdAt).getTime() >= start)
-  }, [gran, matches, allMatches])
+  }, [gran, matches, allMatches, seasonMode, seasonNumber, lastSeasonNumber])
 
   const nameOf = useMemo(() => new Map(players.map(p => [p.id, p.displayName])), [players])
 
@@ -110,12 +144,18 @@ export function LuckyPointsChart({
   const shownIds = [player.id, ...compareIds.filter(id => candidates.includes(id))]
 
   const chart = useMemo(() => {
+    // One line per player, or per player and season when comparing with last season
+    const seriesFor = (id: string, m: Match) =>
+      seasonMode ? `${id}|${(m.seasonNumber ?? 1) === seasonNumber ? 'this' : 'last'}` : id
+    const seriesKeys = shownIds.flatMap(id => (seasonMode ? [`${id}|this`, `${id}|last`] : [id]))
     const periods = new Map<number, string>()
-    const tallies = new Map<string, Map<number, Tally>>(shownIds.map(id => [id, new Map()]))
+    const tallies = new Map<string, Map<number, Tally>>(seriesKeys.map(k => [k, new Map()]))
     for (const m of source) {
-      const { key, label } = periodOf(m, gran)
+      const { key, label } = seasonMode
+        ? seasonPeriodOf(m, gran as Exclude<Granularity, 'season'>, seasonStarts.get(m.seasonNumber ?? 1)!)
+        : periodOf(m, gran)
       for (const [id, isA] of [[m.playerAId, true], [m.playerBId, false]] as const) {
-        const byPeriod = tallies.get(id)
+        const byPeriod = tallies.get(seriesFor(id, m))
         if (!byPeriod) continue
         periods.set(key, label)
         const t = byPeriod.get(key) ?? { lucky: 0, against: 0, scored: 0, conceded: 0, games: 0 }
@@ -138,10 +178,13 @@ export function LuckyPointsChart({
 
     const datasets: Record<string, unknown>[] = []
     const slopes: { name: string; color: string; unlucky: boolean; slope: number }[] = []
-    shownIds.forEach((id, i) => {
-      const color = COLORS[i % COLORS.length]
-      const name = nameOf.get(id) ?? '?'
-      const byPeriod = tallies.get(id)!
+    seriesKeys.forEach(seriesKey => {
+      const [id, tag] = seriesKey.split('|')
+      const i = shownIds.indexOf(id)
+      const last = tag === 'last'
+      const color = last ? fade(COLORS[i % COLORS.length], 0.45) : COLORS[i % COLORS.length]
+      const name = (nameOf.get(id) ?? '?') + (tag ? ` · S${last ? lastSeasonNumber : seasonNumber}` : '')
+      const byPeriod = tallies.get(seriesKey)!
       const lines: { unlucky: boolean; values: (number | null)[] }[] = [
         { unlucky: false, values: keys.map(k => value(byPeriod.get(k), false)) },
       ]
@@ -155,10 +198,10 @@ export function LuckyPointsChart({
           borderColor: color,
           backgroundColor: color,
           borderDash: unlucky ? [4, 4] : undefined,
-          borderWidth: i === 0 ? 2.5 : 2,
+          borderWidth: i === 0 && !last ? 2.5 : 2,
           pointRadius: 3,
           pointHoverRadius: 6,
-          pointStyle: unlucky ? 'rectRot' : 'circle',
+          pointStyle: unlucky ? 'rectRot' : last ? 'triangle' : 'circle',
           spanGaps: true,
           tension: 0.25,
         })
@@ -169,7 +212,7 @@ export function LuckyPointsChart({
             label: `${label} trend`,
             data: t.line,
             isTrend: true,
-            borderColor: color.replace('rgb', 'rgba').replace(')', ', 0.55)'),
+            borderColor: fade(COLORS[i % COLORS.length], last ? 0.3 : 0.55),
             borderDash: [8, 5],
             borderWidth: 1.5,
             pointRadius: 0,
@@ -181,7 +224,7 @@ export function LuckyPointsChart({
       }
     })
     return { labels: keys.map(k => periods.get(k)!), datasets, slopes }
-  }, [source, gran, metric, showUnlucky, showSlope, shownIds.join(','), nameOf])
+  }, [source, gran, metric, showUnlucky, showSlope, shownIds.join(','), nameOf, seasonMode, seasonNumber, lastSeasonNumber, seasonStarts])
 
   const unit = metric === 'pct' ? '%' : ''
   const perPeriod = { day: 'day', week: 'week', month: 'month', season: 'season' }[gran]
@@ -192,7 +235,7 @@ export function LuckyPointsChart({
     interaction: { mode: 'index' as const, intersect: false },
     plugins: {
       legend: {
-        display: shownIds.length > 1 || showUnlucky,
+        display: shownIds.length > 1 || showUnlucky || seasonMode,
         labels: {
           color: '#d1d5db',
           boxWidth: 10,
@@ -301,6 +344,11 @@ export function LuckyPointsChart({
           <button onClick={() => setMetric('count')} className={pill(metric === 'count')}>Total</button>
           <button onClick={() => setShowUnlucky(v => !v)} className={pill(showUnlucky)}>Unlucky</button>
           <button onClick={() => setShowSlope(v => !v)} className={pill(showSlope)}>Slope</button>
+          {lastSeasonNumber !== undefined && gran !== 'season' && (
+            <button onClick={() => setVsLastSeason(v => !v)} className={pill(seasonMode)}>
+              vs Season {lastSeasonNumber}
+            </button>
+          )}
         </div>
 
         <div className="h-56">
@@ -317,6 +365,7 @@ export function LuckyPointsChart({
             : `Lucky points per ${perPeriod}`}
           {showUnlucky && (metric === 'pct' ? ' · unlucky = opponents’ lucky points as a share of points conceded' : ' · unlucky = lucky points opponents got against them')}
           {gran === 'season' && ' · season view covers every season'}
+          {seasonMode && ` · Season ${seasonNumber} vs Season ${lastSeasonNumber}, lined up by ${perPeriod} of the season${gran === 'month' ? ' (30-day blocks)' : ''}`}
         </p>
 
         {showSlope && chart.slopes.length > 0 && (

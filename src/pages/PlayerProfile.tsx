@@ -975,7 +975,14 @@ export default function PlayerProfile() {
         </div>
       </section>
 
-      <LuckyPointsChart player={player} players={players} matches={matches} allMatches={allMatches} />
+      <LuckyPointsChart
+        player={player}
+        players={players}
+        matches={matches}
+        allMatches={allMatches}
+        seasons={allSeasons}
+        seasonNumber={season === 'all' ? currentSeason?.seasonNumber : season}
+      />
 
       {/* Opponent Breakdown */}
       {stats.opponentStats.length > 0 && (
