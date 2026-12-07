@@ -152,7 +152,7 @@ function pairKey(a: string, b: string): string {
  * meaningful from the first match that recorded any, otherwise every early
  * game drags averages toward zero.
  */
-function luckyTrackingStart(matches: Match[]): number | null {
+export function luckyTrackingStart(matches: Match[]): number | null {
   let earliest: number | null = null
   for (const m of matches) {
     if ((m.playerALuckyPoints ?? 0) > 0 || (m.playerBLuckyPoints ?? 0) > 0) {

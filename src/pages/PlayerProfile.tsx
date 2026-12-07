@@ -42,6 +42,7 @@ import {
 } from '../lib/seasons'
 import { SeasonFilter } from '../components/season/SeasonFilter'
 import { SeasonBadgePill } from '../components/season/SeasonBadgePill'
+import { LuckyPointsChart } from '../components/profile/LuckyPointsChart'
 
 function toInputDate(d: Date): string {
   const y = d.getFullYear()
@@ -973,6 +974,8 @@ export default function PlayerProfile() {
           )}
         </div>
       </section>
+
+      <LuckyPointsChart player={player} players={players} matches={matches} allMatches={allMatches} />
 
       {/* Opponent Breakdown */}
       {stats.opponentStats.length > 0 && (
