@@ -326,8 +326,176 @@ function getMarginMultiplier(winnerScore, loserScore) {
 /**
  * Calculate expected score (probability of winning)
  */
-function expectedScore(playerRating, opponentRating) {
-  return 1 / (1 + Math.pow(10, (opponentRating - playerRating) / 400))
+function expectedScore(playerRating, opponentRating, scale = 400) {
+  return 1 / (1 + Math.pow(10, (opponentRating - playerRating) / scale))
+}
+
+// ============ Season 3+ rating rules: Glicko (rating + certainty) ============
+// Mirrored in src/lib/glicko.ts — keep the two in step.
+
+const GLICKO_FROM_SEASON = 3
+const ROOKIE_GAMES = 5 // beating someone with fewer games than this (ever) earns half
+const GLICKO_START_RATING = 800
+const RD_NEW = 100 // certainty of a player with no games; also the cap
+const RD_MIN = 50
+const RD_GROWTH_PER_DAY = 125 // RD² added per idle day: 50 grows back to 100 in ~60 days
+const RD_SEASON_BUMP = 60 // added (in quadrature) at each season start
+const GLICKO_Q = Math.log(10) / 400
+const DAY_MS = 24 * 60 * 60 * 1000
+
+function inflateRd(rd, idleDays) {
+  return Math.min(RD_NEW, Math.sqrt(rd * rd + RD_GROWTH_PER_DAY * Math.max(0, idleDays)))
+}
+
+/** One-game Glicko update for one player: rating change and new RD */
+function glickoUpdate(rating, rd, oppRating, oppRd, score) {
+  const g = 1 / Math.sqrt(1 + (3 * GLICKO_Q * GLICKO_Q * oppRd * oppRd) / (Math.PI * Math.PI))
+  const e = 1 / (1 + Math.pow(10, (-g * (rating - oppRating)) / 400))
+  const d2 = 1 / (GLICKO_Q * GLICKO_Q * g * g * e * (1 - e))
+  const precision = 1 / (rd * rd) + 1 / d2
+  return { dr: (GLICKO_Q / precision) * g * (score - e), rd: Math.max(RD_MIN, Math.sqrt(1 / precision)) }
+}
+
+/** x1 for a 2-point win up to x2 for 11-0 */
+function marginMultiplierV2(winnerScore, loserScore) {
+  return 1 + Math.max(0, winnerScore - loserScore - 2) / 9
+}
+
+/** Winner breaking a losing run: both sides count more */
+function streakBreakerMultiplier(winnerLossStreak) {
+  if (winnerLossStreak >= 10) return 1.5
+  if (winnerLossStreak >= 5) return 1.25
+  return 1
+}
+
+/**
+ * Rating change for one game. `ctx` describes the moment before it:
+ * { seasonNumber, winnerRd, loserRd, winnerStreak (+wins / -losses in a row this season), loserGamesAllTime }
+ * Seasons before GLICKO_FROM_SEASON keep the original symmetric Elo formula.
+ * From then on each player moves independently by Glicko, then the league's own rules apply:
+ * margin x1–x2 and streak-breaker x1.25/x1.5 on both sides, half for beating a new player,
+ * and +1 per 5 wins in a row for the winner only.
+ */
+function computeEloDeltas(winner, loser, winnerScore, loserScore, ctx) {
+  if (ctx.seasonNumber < GLICKO_FROM_SEASON) {
+    const avgK = (getKFactor(winner.wins + winner.losses) + getKFactor(loser.wins + loser.losses)) / 2
+    const delta = Math.round(avgK * getMarginMultiplier(winnerScore, loserScore) * (1 - expectedScore(winner.eloRating, loser.eloRating)))
+    return { winnerDelta: delta, loserDelta: -delta }
+  }
+  const up = glickoUpdate(winner.eloRating, ctx.winnerRd, loser.eloRating, ctx.loserRd, 1)
+  const down = glickoUpdate(loser.eloRating, ctx.loserRd, winner.eloRating, ctx.winnerRd, 0)
+  const mult = marginMultiplierV2(winnerScore, loserScore) * streakBreakerMultiplier(Math.max(0, -ctx.winnerStreak))
+  const rookieFactor = ctx.loserGamesAllTime < ROOKIE_GAMES ? 0.5 : 1
+  const streakBonus = Math.floor((Math.max(0, ctx.winnerStreak) + 1) / 5)
+  return {
+    winnerDelta: Math.max(1, Math.round(up.dr * mult * rookieFactor)) + streakBonus,
+    loserDelta: Math.min(-1, Math.round(down.dr * mult)),
+  }
+}
+
+/**
+ * Follows every player's certainty (RD), streak and game count through the match history.
+ * Before Glicko seasons it runs a shadow Glicko rating just to evolve RD, so regulars
+ * enter Season 3 already fairly certain.
+ */
+class GlickoTracker {
+  constructor(players = {}) {
+    this.players = players
+  }
+
+  state(pid) {
+    return this.players[pid] || (this.players[pid] = { rd: RD_NEW, last: null, games: 0, streak: 0, r: GLICKO_START_RATING })
+  }
+
+  beginSeason() {
+    for (const s of Object.values(this.players)) {
+      s.rd = Math.min(RD_NEW, Math.sqrt(s.rd * s.rd + RD_SEASON_BUMP * RD_SEASON_BUMP))
+      s.r = GLICKO_START_RATING
+      s.streak = 0
+    }
+  }
+
+  rdAt(pid, time) {
+    const s = this.state(pid)
+    return s.last === null ? s.rd : inflateRd(s.rd, (time - s.last) / DAY_MS)
+  }
+
+  context(seasonNumber, winnerId, loserId, time) {
+    return {
+      seasonNumber,
+      winnerRd: this.rdAt(winnerId, time),
+      loserRd: this.rdAt(loserId, time),
+      winnerStreak: this.state(winnerId).streak,
+      loserGamesAllTime: this.state(loserId).games,
+    }
+  }
+
+  /** Feed one played match; Glicko seasons use its stored deltas for the rating */
+  record(match, seasonNumber) {
+    const time = new Date(match.createdAt).getTime()
+    const w = this.state(match.winnerId)
+    const l = this.state(match.loserId)
+    const rdW = this.rdAt(match.winnerId, time)
+    const rdL = this.rdAt(match.loserId, time)
+    const up = glickoUpdate(w.r, rdW, l.r, rdL, 1)
+    const down = glickoUpdate(l.r, rdL, w.r, rdW, 0)
+    const glicko = seasonNumber >= GLICKO_FROM_SEASON
+    w.r += glicko ? match.winnerEloDelta : up.dr
+    l.r += glicko ? match.loserEloDelta : down.dr
+    w.rd = up.rd
+    l.rd = down.rd
+    w.last = l.last = time
+    w.games++
+    l.games++
+    w.streak = w.streak > 0 ? w.streak + 1 : 1
+    l.streak = l.streak < 0 ? l.streak - 1 : -1
+  }
+}
+
+function matchSeasonNumber(m) {
+  return m.seasonNumber || 1
+}
+
+/** Tracker state at the start of a season, cached in Meta once the seasons before it are closed */
+async function trackerAtSeasonStart(seasonNumber) {
+  const key = `glicko-start-S${seasonNumber}`
+  const cached = await Meta.findOne({ key }).lean()
+  if (cached?.value) return new GlickoTracker(JSON.parse(JSON.stringify(cached.value)))
+
+  const tracker = new GlickoTracker()
+  const earlier = await Match.find({
+    $or: [{ seasonNumber: { $lt: seasonNumber } }, { seasonNumber: { $exists: false } }, { seasonNumber: null }],
+  }).sort({ createdAt: 1 }).lean()
+  for (let n = 1; n < seasonNumber; n++) {
+    if (n > 1) tracker.beginSeason()
+    for (const m of earlier) if (matchSeasonNumber(m) === n) tracker.record(m, n)
+  }
+  if (seasonNumber > 1) tracker.beginSeason()
+
+  const active = await Season.findOne({ isActive: true })
+  if (active && active.seasonNumber >= seasonNumber) {
+    await Meta.updateOne({ key }, { $set: { value: tracker.players, appliedAt: new Date() } }, { upsert: true })
+  }
+  return tracker
+}
+
+/** Tracker replayed up to (not including) `before` in the given season */
+async function trackerBefore(seasonNumber, before, excludeMatchId) {
+  const tracker = await trackerAtSeasonStart(seasonNumber)
+  const seasonMatches = await Match.find({
+    seasonNumber,
+    createdAt: { $lt: before },
+    ...(excludeMatchId ? { id: { $ne: excludeMatchId } } : {}),
+  }).sort({ createdAt: 1 }).lean()
+  for (const m of seasonMatches) tracker.record(m, seasonNumber)
+  return tracker
+}
+
+/** Build computeEloDeltas context for a live save or edit */
+async function liveEloContext(seasonNumber, winner, loser, before, excludeMatchId) {
+  if (seasonNumber < GLICKO_FROM_SEASON) return { seasonNumber }
+  const tracker = await trackerBefore(seasonNumber, before, excludeMatchId)
+  return tracker.context(seasonNumber, winner.id, loser.id, new Date(before).getTime())
 }
 
 // ============ Data Migration from JSON files ============
@@ -376,7 +544,8 @@ async function migrateFromJsonFiles() {
 // never re-applies after someone is brought back from their profile.
 const metaSchema = new mongoose.Schema({
   key: { type: String, required: true, unique: true },
-  appliedAt: { type: Date, default: Date.now }
+  appliedAt: { type: Date, default: Date.now },
+  value: { type: mongoose.Schema.Types.Mixed, default: null },
 })
 const Meta = mongoose.model('Meta', metaSchema)
 
@@ -629,28 +798,9 @@ app.post('/api/matches', async (req, res) => {
     const winnerScore = winnerId === playerAId ? playerAScore : playerBScore
     const loserScore = loserId === playerAId ? playerAScore : playerBScore
 
-    // Calculate games played for each player
-    const winnerGamesPlayed = winner.wins + winner.losses
-    const loserGamesPlayed = loser.wins + loser.losses
-
-    // Get K-factors based on experience - use average for symmetric calculation
-    const winnerK = getKFactor(winnerGamesPlayed)
-    const loserK = getKFactor(loserGamesPlayed)
-    const avgK = (winnerK + loserK) / 2
-
-    // Get margin multiplier based on score difference
-    const marginMult = getMarginMultiplier(winnerScore, loserScore)
-
-    // Calculate ELO changes - SYMMETRIC: winner gains exactly what loser loses
-    const expWinner = expectedScore(winner.eloRating, loser.eloRating)
-    
-    const delta = Math.round(avgK * marginMult * (1 - expWinner))
-    const winnerDelta = delta
-    const loserDelta = -delta
-
-    // Get current season number
-    const currentSeason = await Season.findOne({ isActive: true })
-    const seasonNumber = currentSeason?.seasonNumber || 1
+    const seasonNumber = liveSeasonNumber
+    const ctx = await liveEloContext(seasonNumber, winner, loser, new Date(), null)
+    const { winnerDelta, loserDelta } = computeEloDeltas(winner, loser, winnerScore, loserScore, ctx)
 
     // Create match
     const newMatch = new Match({
@@ -840,17 +990,9 @@ app.put('/api/matches/:id', async (req, res) => {
     const winnerScore = winnerId === match.playerAId ? scoreA : scoreB
     const loserScore = loserId === match.playerAId ? scoreA : scoreB
 
-    // Recompute ELO deltas
-    const winnerGamesPlayed = winner.wins + winner.losses
-    const loserGamesPlayed = loser.wins + loser.losses
-    const winnerK = getKFactor(winnerGamesPlayed)
-    const loserK = getKFactor(loserGamesPlayed)
-    const avgK = (winnerK + loserK) / 2
-    const marginMult = getMarginMultiplier(winnerScore, loserScore)
-    const expWinner = expectedScore(winner.eloRating, loser.eloRating)
-    const delta = Math.round(avgK * marginMult * (1 - expWinner))
-    const winnerDelta = delta
-    const loserDelta = -delta
+    // Recompute ELO deltas as of when the match was played
+    const ctx = await liveEloContext(match.seasonNumber || 1, winner, loser, match.createdAt, match.id)
+    const { winnerDelta, loserDelta } = computeEloDeltas(winner, loser, winnerScore, loserScore, ctx)
 
     // Apply the new match effect
     await User.updateOne(
@@ -1457,6 +1599,8 @@ async function recalculateAllElo() {
     
     const playerState = {}
     const historyEntries = []
+    const tracker = new GlickoTracker()
+    await Meta.deleteMany({ key: /^glicko-start-S/ })
     
     for (const player of players) {
       playerState[player.id] = {
@@ -1493,8 +1637,9 @@ async function recalculateAllElo() {
 
       const seasonMatches = allMatches.filter(m => (m.seasonNumber || 1) === seasonNum)
       const seasonRecord = {}
+      if (seasonIdx > 0) tracker.beginSeason()
       for (const match of seasonMatches) {
-        await replayMatch(match, playerState, historyEntries)
+        await replayMatch(match, playerState, historyEntries, seasonNum, tracker)
         for (const [pid, key] of [[match.winnerId, 'wins'], [match.loserId, 'losses']]) {
           seasonRecord[pid] = seasonRecord[pid] || { wins: 0, losses: 0 }
           seasonRecord[pid][key]++
@@ -1532,7 +1677,7 @@ async function recalculateAllElo() {
 }
 
 /** Apply one match to the replay state, persisting its recomputed deltas. */
-async function replayMatch(match, playerState, historyEntries) {
+async function replayMatch(match, playerState, historyEntries, seasonNumber, tracker) {
   const winnerId = match.winnerId
   const loserId = match.loserId
   if (!playerState[winnerId] || !playerState[loserId]) return
@@ -1543,25 +1688,21 @@ async function replayMatch(match, playerState, historyEntries) {
   const winnerScore = match.playerAId === winnerId ? match.playerAScore : match.playerBScore
   const loserScore = match.playerAId === loserId ? match.playerAScore : match.playerBScore
 
-  const winnerK = getKFactor(winner.wins + winner.losses)
-  const loserK = getKFactor(loser.wins + loser.losses)
-  const avgK = (winnerK + loserK) / 2
+  const ctx = tracker.context(seasonNumber, winnerId, loserId, new Date(match.createdAt).getTime())
+  const { winnerDelta, loserDelta } = computeEloDeltas(winner, loser, winnerScore, loserScore, ctx)
+  tracker.record({ ...match.toObject?.() ?? match, winnerEloDelta: winnerDelta, loserEloDelta: loserDelta }, seasonNumber)
 
-  const marginMult = getMarginMultiplier(winnerScore, loserScore)
-  const expWinner = expectedScore(winner.eloRating, loser.eloRating)
-  const delta = Math.round(avgK * marginMult * (1 - expWinner))
-
-  winner.eloRating += delta
+  winner.eloRating += winnerDelta
   winner.wins += 1
   winner.lastPlayedAt = match.createdAt
 
-  loser.eloRating -= delta
+  loser.eloRating += loserDelta
   loser.losses += 1
   loser.lastPlayedAt = match.createdAt
 
   await Match.updateOne(
     { id: match.id },
-    { winnerEloDelta: delta, loserEloDelta: -delta }
+    { winnerEloDelta: winnerDelta, loserEloDelta: loserDelta }
   )
 
   historyEntries.push(

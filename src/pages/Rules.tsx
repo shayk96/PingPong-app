@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useSeason } from '../hooks/useSeason'
 import { calculateElo, expectedScore, getKFactor, getMarginMultiplier, getRatingTier } from '../lib/elo'
 import { MIN_SEASON_GAMES, PODIUM_MEDALS } from '../lib/seasons'
+import { GLICKO_FROM_SEASON, RD_MIN, RD_NEW } from '../lib/glicko'
 
 const START_ELO = 800
 
@@ -147,9 +148,46 @@ function Calculator() {
   )
 }
 
+function GlickoRules({ title }: { title: string }) {
+  return (
+    <>
+      <Section emoji="🔔" title={title}>
+        <p>From Season {GLICKO_FROM_SEASON}, every player has two numbers:</p>
+        <ul className="list-disc pl-5 space-y-1">
+          <li><b className="text-white">Rating</b> — how strong you are (your ELO, starts at {START_ELO}).</li>
+          <li><b className="text-white">Certainty (±)</b> — how sure the league is about that rating. New players start at ±{RD_NEW}; regulars settle near ±{RD_MIN}.</li>
+        </ul>
+        <p>After each game, the winner's gain and the loser's loss are calculated <b className="text-white">separately</b>, so they are no longer always equal:</p>
+        <ul className="list-disc pl-5 space-y-1">
+          <li>An expected win pays little; a surprise win pays a lot.</li>
+          <li>The less certain your rating, the more it moves — and every game makes it more certain.</li>
+          <li>Losing to a player whose rating is uncertain costs less, because that result says less about you.</li>
+          <li>Not playing for a while makes your rating less certain again, and so does the start of each season.</li>
+        </ul>
+        <p className="text-xs text-gray-500">The bell curve on each player page shows the rating and how wide the ± is.</p>
+      </Section>
+
+      <Section emoji="➕" title="League extras (Season 3+)">
+        <Table
+          head={['Rule', 'Effect']}
+          rows={[
+            ['Score margin', '×1 for a 2-point win, up to ×2 for 11–0 (both players)'],
+            ['Beating a new player', 'Winner gets half points if the loser has under 5 games ever'],
+            ['Win streak bonus', '+1 per 5 wins in a row (5–9: +1, 10–14: +2…). Loser unaffected'],
+            ['Streak breaker', 'Ending your losing streak of 5+ moves both players ×1.25 (10+: ×1.5)'],
+            ['Minimum', 'Winner always gains at least 1, loser always loses at least 1'],
+          ]}
+        />
+        <p className="text-xs text-gray-500">Typical sizes between regulars: an even 11–9 is about ±7, a big upset 20+. A new player's first games move 20–50.</p>
+      </Section>
+    </>
+  )
+}
+
 export default function Rules() {
   const navigate = useNavigate()
   const { currentSeason } = useSeason()
+  const glicko = (currentSeason?.seasonNumber ?? 1) >= GLICKO_FROM_SEASON
 
   return (
     <div className="max-w-lg mx-auto px-4 py-6 animate-fade-in">
@@ -169,13 +207,18 @@ export default function Rules() {
       <Section emoji="⚡" title="In short">
         <ul className="list-disc pl-5 space-y-1">
           <li>Everyone starts each season at <b className="text-white">{START_ELO} ELO</b>.</li>
-          <li>Win and you take points from your opponent — exactly what you gain, they lose.</li>
+          {glicko
+            ? <li>Every player has a rating <i>and</i> a certainty. Each side's change is worked out separately — a surprise moves points more, and an uncertain rating moves faster.</li>
+            : <li>Win and you take points from your opponent — exactly what you gain, they lose.</li>}
           <li>Beating a stronger player, or winning big, earns more.</li>
           <li>Play <b className="text-white">{MIN_SEASON_GAMES} games</b> in a season to get a rank.</li>
           <li>Highest ELO at the end of the season is champion {PODIUM_MEDALS[1]}.</li>
         </ul>
       </Section>
 
+      {glicko && <GlickoRules title="How points work" />}
+
+      {!glicko && <>
       <Section emoji="📐" title="How ELO is calculated">
         <p>After every game the winner gains, and the loser loses, the same number of points:</p>
         <div className="bg-background rounded-xl px-3 py-2.5 text-center font-mono text-white text-[13px]">
@@ -216,6 +259,9 @@ export default function Rules() {
       <Section emoji="🔢" title="Try it">
         <Calculator />
       </Section>
+
+      <GlickoRules title="New from Season 3" />
+      </>}
 
       <Section emoji="🗓️" title="Seasons">
         <ul className="list-disc pl-5 space-y-1">

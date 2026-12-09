@@ -8,6 +8,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { usePlayers } from '../hooks/usePlayers'
 import { useMatches } from '../hooks/useMatches'
 import { useSeason } from '../hooks/useSeason'
+import { LeagueCertaintyChart } from '../components/profile/CertaintyChart'
 import { useLeaderboard, useRecentMatchesWithPlayers, activePlayerIds } from '../hooks/useStats'
 import { LeaderboardTable } from '../components/leaderboard/LeaderboardTable'
 import { MatchCard } from '../components/match/MatchCard'
@@ -33,6 +34,10 @@ export default function Leaderboard() {
   const leaderboard = useMemo(
     () => (showInactivePlayers ? fullLeaderboard : fullLeaderboard.filter(e => !e.isInactive)),
     [fullLeaderboard, showInactivePlayers],
+  )
+  const activeUsers = useMemo(
+    () => fullLeaderboard.filter(e => !e.isInactive).map(e => e.user),
+    [fullLeaderboard],
   )
   const recentMatches = useRecentMatchesWithPlayers(matches, players, 10)
   const seasonMatches = useMemo(
@@ -648,6 +653,12 @@ export default function Leaderboard() {
           </div>
         </section>
       )}
+
+      <LeagueCertaintyChart
+        players={activeUsers}
+        allMatches={matches}
+        currentSeasonNumber={currentSeason?.seasonNumber}
+      />
 
       {/* Empty state */}
       {players.length === 0 && (

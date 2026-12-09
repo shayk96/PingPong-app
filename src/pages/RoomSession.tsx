@@ -27,6 +27,13 @@ import {
 
 type Phase = 'setup' | 'playing' | 'round-complete'
 
+/** "±12" when both sides moved the same, "+14/−13" when a streak or rookie rule split them */
+function formatSwing(winnerDelta: number, loserDelta?: number): string {
+  const w = Math.abs(Math.round(winnerDelta))
+  const l = loserDelta == null ? w : Math.abs(Math.round(loserDelta))
+  return w === l ? `±${w}` : `+${w}/−${l}`
+}
+
 // Rooms inactive for longer than this are considered stale and ignored/auto-closed
 const ROOM_MAX_AGE_MS = 2 * 60 * 60 * 1000 // 2 hours
 
@@ -1444,8 +1451,8 @@ export default function RoomSession() {
                           {m.result!.scoreA}–{m.result!.scoreB}
                         </span>
                         {eloDelta != null && (
-                          <span className="text-[10px] text-gray-500 font-medium w-8 text-right">
-                            ±{Math.abs(Math.round(eloDelta))}
+                          <span className="text-[10px] text-gray-500 font-medium min-w-8 text-right">
+                            {formatSwing(eloDelta, m.result!.loserEloDelta)}
                           </span>
                         )}
                         <button
@@ -1507,7 +1514,7 @@ export default function RoomSession() {
                               <div className="flex items-center gap-1.5">
                                 <span className="font-bold text-white">{m.result!.scoreA}–{m.result!.scoreB}</span>
                                 {eloDelta != null && (
-                                  <span className="text-[10px] text-gray-500">±{Math.abs(Math.round(eloDelta))}</span>
+                                  <span className="text-[10px] text-gray-500">{formatSwing(eloDelta, m.result!.loserEloDelta)}</span>
                                 )}
                               </div>
                             </div>
@@ -1608,7 +1615,7 @@ export default function RoomSession() {
                       </span>
                       {eloDelta != null && (
                         <span className="text-[10px] text-gray-500 font-medium w-8 text-right">
-                          ±{Math.abs(Math.round(eloDelta))}
+                          {formatSwing(eloDelta, m.result!.loserEloDelta)}
                         </span>
                       )}
                       <button
@@ -1700,7 +1707,7 @@ export default function RoomSession() {
                               <div className="flex items-center gap-1.5">
                                 <span className="font-bold text-white">{m.result!.scoreA}–{m.result!.scoreB}</span>
                                 {eloDelta != null && (
-                                  <span className="text-[10px] text-gray-500">±{Math.abs(Math.round(eloDelta))}</span>
+                                  <span className="text-[10px] text-gray-500">{formatSwing(eloDelta, m.result!.loserEloDelta)}</span>
                                 )}
                               </div>
                             </div>
