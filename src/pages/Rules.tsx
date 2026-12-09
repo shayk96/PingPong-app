@@ -178,7 +178,7 @@ function GlickoRules({ title }: { title: string }) {
             ['Minimum', 'Winner always gains at least 1, loser always loses at least 1'],
           ]}
         />
-        <p className="text-xs text-gray-500">Typical sizes between regulars: an even 11–9 is about ±7, a big upset 20+. A new player's first games move 20–50.</p>
+        <p className="text-xs text-gray-500">Typical sizes between regulars: an even 11–9 is about ±7, an expected win about +3, an upset 10–20. A new player's first games move 20–50.</p>
       </Section>
     </>
   )
