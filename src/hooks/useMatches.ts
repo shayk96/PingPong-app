@@ -45,7 +45,7 @@ export function useMatches(playerId?: string) {
     loadMatches()
   }, [loadMatches])
 
-  const createMatch = useCallback(async (input: NewMatchInput): Promise<Match> => {
+  const createMatch = useCallback(async (input: NewMatchInput, opts?: { celebrate?: boolean }): Promise<Match> => {
     const created = await apiCreateMatch({
       playerAId: input.playerAId,
       playerBId: input.playerBId,
@@ -54,7 +54,7 @@ export function useMatches(playerId?: string) {
       matchType: input.matchType,
       playerALuckyPoints: input.playerALuckyPoints ?? 0,
       playerBLuckyPoints: input.playerBLuckyPoints ?? 0,
-    })
+    }, opts)
     await loadMatches()
     return created
   }, [loadMatches])

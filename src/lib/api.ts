@@ -82,7 +82,7 @@ export async function createMatch(data: {
   matchType: number
   playerALuckyPoints?: number
   playerBLuckyPoints?: number
-}) {
+}, { celebrate = true }: { celebrate?: boolean } = {}) {
   const res = await fetch(`${API_URL}/matches`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -92,6 +92,41 @@ export async function createMatch(data: {
     const error = await res.json()
     throw new Error(error.error || 'Failed to create match')
   }
+  const match = await res.json()
+  if (celebrate && match?.celebration) {
+    window.dispatchEvent(new CustomEvent<MatchCelebration>(MATCH_SAVED_EVENT, {
+      detail: { ...match.celebration, winnerDelta: match.winnerEloDelta, loserDelta: match.loserEloDelta },
+    }))
+  }
+  return match
+}
+
+export const MATCH_SAVED_EVENT = 'pingpong:match-saved'
+
+export interface MatchCelebration {
+  winnerName: string
+  loserName: string
+  winnerScore: number
+  loserScore: number
+  winnerElo: number
+  winnerDelta: number
+  loserDelta: number
+  upset: boolean
+  ratingGap: number
+  winStreak: number
+  brokenStreak: number
+}
+
+export interface StockSeries {
+  price: number
+  previousClose: number
+  updatedAt: number
+  points: { t: number; c: number }[]
+}
+
+export async function fetchNvda(): Promise<StockSeries> {
+  const res = await fetch(`${API_URL}/stock/nvda`)
+  if (!res.ok) throw new Error('Stock price unavailable')
   return res.json()
 }
 

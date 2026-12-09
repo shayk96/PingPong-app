@@ -5,6 +5,7 @@
 
 import { Outlet } from 'react-router-dom'
 import { BottomNav } from './BottomNav'
+import { MatchCelebrationHost } from '../celebration/MatchCelebration'
 
 export default function Layout() {
   return (
@@ -16,6 +17,8 @@ export default function Layout() {
       
       {/* Floating action button */}
       <BottomNav />
+
+      <MatchCelebrationHost />
     </div>
   )
 }

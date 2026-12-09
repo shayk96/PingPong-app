@@ -10,6 +10,8 @@ import {
 } from 'chart.js'
 import { Line } from 'react-chartjs-2'
 import { luckyTrackingStart } from '../../lib/hallOfFame'
+import { NVDA_COLOR, closeAt, correlation, describeCorrelation, useNvda } from '../../lib/nvda'
+import { NvdaToggle } from './NvdaToggle'
 import type { Match, Season, User } from '../../types'
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Tooltip, Legend)
@@ -108,6 +110,8 @@ export function LuckyPointsChart({
   const [vsLastSeason, setVsLastSeason] = useState(false)
   const [compareIds, setCompareIds] = useState<string[]>([])
   const [picking, setPicking] = useState(false)
+  const [showNvda, setShowNvda] = useState(false)
+  const nvda = useNvda(true)
 
   const seasonStarts = useMemo(
     () => new Map(seasons.map(s => [s.seasonNumber, new Date(s.startedAt)])),
@@ -115,6 +119,8 @@ export function LuckyPointsChart({
   )
   const lastSeasonNumber = seasonNumber !== undefined && seasonStarts.has(seasonNumber - 1) ? seasonNumber - 1 : undefined
   const seasonMode = vsLastSeason && gran !== 'season' && seasonNumber !== undefined && lastSeasonNumber !== undefined
+  // Season-vs-season lines up periods by "day N of the season", which has no single calendar date for a share price
+  const nvdaOn = showNvda && !seasonMode
 
   const source = useMemo(() => {
     const pool = seasonMode
@@ -223,8 +229,39 @@ export function LuckyPointsChart({
         }
       }
     })
-    return { labels: keys.map(k => periods.get(k)!), datasets, slopes }
-  }, [source, gran, metric, showUnlucky, showSlope, shownIds.join(','), nameOf, seasonMode, seasonNumber, lastSeasonNumber, seasonStarts])
+    let nvdaCorrelation: number | null = null
+    if (nvdaOn && nvda.data) {
+      const points = nvda.data.points
+      const now = Date.now()
+      const periodEnd = (k: number) => {
+        if (gran === 'season') return seasonStarts.get(k + 1)?.getTime() ?? now
+        if (gran === 'month') {
+          const d = new Date(k)
+          return new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime()
+        }
+        return k + (gran === 'week' ? 7 : 1) * DAY_MS
+      }
+      const closes = keys.map(k => closeAt(points, Math.min(periodEnd(k) - 1, now)))
+      datasets.push({
+        label: 'NVDA',
+        data: closes,
+        isStock: true,
+        yAxisID: 'nvda',
+        borderColor: NVDA_COLOR,
+        backgroundColor: NVDA_COLOR,
+        borderWidth: 1.5,
+        pointRadius: 2,
+        pointHoverRadius: 5,
+        spanGaps: true,
+        tension: 0.2,
+      })
+      const mine = datasets[0].data as (number | null)[]
+      nvdaCorrelation = correlation(
+        keys.flatMap((_, i) => (mine[i] != null && closes[i] != null ? [[mine[i]!, closes[i]!] as [number, number]] : [])),
+      )
+    }
+    return { labels: keys.map(k => periods.get(k)!), datasets, slopes, nvdaCorrelation }
+  }, [source, gran, metric, showUnlucky, showSlope, shownIds.join(','), nameOf, seasonMode, seasonNumber, lastSeasonNumber, seasonStarts, nvdaOn, nvda.data])
 
   const unit = metric === 'pct' ? '%' : ''
   const perPeriod = { day: 'day', week: 'week', month: 'month', season: 'season' }[gran]
@@ -235,7 +272,7 @@ export function LuckyPointsChart({
     interaction: { mode: 'index' as const, intersect: false },
     plugins: {
       legend: {
-        display: shownIds.length > 1 || showUnlucky || seasonMode,
+        display: shownIds.length > 1 || showUnlucky || seasonMode || nvdaOn,
         labels: {
           color: '#d1d5db',
           boxWidth: 10,
@@ -252,7 +289,8 @@ export function LuckyPointsChart({
         borderWidth: 1,
         filter: (item: { dataset: { isTrend?: boolean }; raw: unknown }) => !item.dataset.isTrend && item.raw !== null,
         callbacks: {
-          label: (ctx: { dataset: { label?: string; games?: number[] }; dataIndex: number; raw: unknown }) => {
+          label: (ctx: { dataset: { label?: string; games?: number[]; isStock?: boolean }; dataIndex: number; raw: unknown }) => {
+            if (ctx.dataset.isStock) return `NVDA: $${Number(ctx.raw).toFixed(2)}`
             const games = ctx.dataset.games?.[ctx.dataIndex] ?? 0
             return `${ctx.dataset.label}: ${ctx.raw}${unit} (${games} game${games === 1 ? '' : 's'})`
           },
@@ -268,6 +306,12 @@ export function LuckyPointsChart({
         beginAtZero: true,
         ticks: { color: '#9ca3af', callback: (v: number | string) => `${v}${unit}` },
         grid: { color: 'rgba(75, 75, 75, 0.3)' },
+      },
+      nvda: {
+        display: nvdaOn && !!nvda.data,
+        position: 'right' as const,
+        ticks: { color: NVDA_COLOR, callback: (v: number | string) => `$${Math.round(Number(v))}` },
+        grid: { drawOnChartArea: false },
       },
     },
   }
@@ -349,6 +393,7 @@ export function LuckyPointsChart({
               vs Season {lastSeasonNumber}
             </button>
           )}
+          {!seasonMode && <NvdaToggle on={showNvda} onToggle={() => setShowNvda(v => !v)} data={nvda.data} error={nvda.error} />}
         </div>
 
         <div className="h-56">
@@ -367,6 +412,14 @@ export function LuckyPointsChart({
           {gran === 'season' && ' · season view covers every season'}
           {seasonMode && ` · Season ${seasonNumber} vs Season ${lastSeasonNumber}, lined up by ${perPeriod} of the season${gran === 'month' ? ' (30-day blocks)' : ''}`}
         </p>
+
+        {nvdaOn && chart.nvdaCorrelation != null && (
+          <div className="mt-2 text-center text-xs">
+            <span className="text-gray-400">{player.displayName}’s luck vs NVDA: </span>
+            <span className="font-semibold text-white">{chart.nvdaCorrelation.toFixed(2)}</span>
+            <span className="text-gray-500"> · {describeCorrelation(chart.nvdaCorrelation).replace('moves', 'luck moves')}</span>
+          </div>
+        )}
 
         {showSlope && chart.slopes.length > 0 && (
           <div className="mt-2 flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs">

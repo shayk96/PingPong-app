@@ -340,6 +340,7 @@ const RD_NEW = 100 // certainty of a player with no games; also the cap
 const RD_MIN = 50
 const RD_GROWTH_PER_DAY = 125 // RD² added per idle day: 50 grows back to 100 in ~60 days
 const RD_SEASON_BUMP = 60 // added (in quadrature) at each season start
+const MAX_GAME_CHANGE = 35 // cap on one game's gain or loss, streak bonus included
 const GLICKO_Q = Math.log(10) / 400
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -388,8 +389,8 @@ function computeEloDeltas(winner, loser, winnerScore, loserScore, ctx) {
   const rookieFactor = ctx.loserGamesAllTime < ROOKIE_GAMES ? 0.5 : 1
   const streakBonus = Math.floor((Math.max(0, ctx.winnerStreak) + 1) / 5)
   return {
-    winnerDelta: Math.max(1, Math.round(up.dr * mult * rookieFactor)) + streakBonus,
-    loserDelta: Math.min(-1, Math.round(down.dr * mult)),
+    winnerDelta: Math.min(MAX_GAME_CHANGE, Math.max(1, Math.round(up.dr * mult * rookieFactor)) + streakBonus),
+    loserDelta: Math.max(-MAX_GAME_CHANGE, Math.min(-1, Math.round(down.dr * mult))),
   }
 }
 
@@ -855,7 +856,36 @@ app.post('/api/matches', async (req, res) => {
       }
     ])
 
-    res.status(201).json(newMatch)
+    const recent = await Match.find({ seasonNumber, $or: [{ winnerId }, { loserId }] })
+      .sort({ createdAt: -1 })
+      .limit(60)
+      .lean()
+    const winsInARow = (pid, list) => {
+      let n = 0
+      for (const m of list) {
+        if (m.winnerId !== pid && m.loserId !== pid) continue
+        if (m.winnerId !== pid) break
+        n++
+      }
+      return n
+    }
+    const winStreak = winsInARow(winnerId, recent)
+    const brokenStreak = winsInARow(loserId, recent.filter(m => m.id !== newMatch.id))
+
+    res.status(201).json({
+      ...newMatch.toObject(),
+      celebration: {
+        winnerName: winner.displayName,
+        loserName: loser.displayName,
+        winnerScore,
+        loserScore,
+        winnerElo: updatedWinner.eloRating,
+        upset: winner.eloRating < loser.eloRating,
+        ratingGap: loser.eloRating - winner.eloRating,
+        winStreak,
+        brokenStreak,
+      },
+    })
   } catch (err) {
     res.status(500).json({ error: 'Failed to create match' })
   }
@@ -1269,6 +1299,35 @@ function cupJson(cup) {
   delete obj.__v
   return obj
 }
+
+// NVIDIA share price (Yahoo Finance daily closes), cached per instance
+const STOCK_TTL_MS = 10 * 60 * 1000
+let nvdaCache = null
+
+app.get('/api/stock/nvda', async (req, res) => {
+  if (nvdaCache && Date.now() - nvdaCache.at < STOCK_TTL_MS) return res.json(nvdaCache.data)
+  for (const host of ['query1', 'query2']) {
+    try {
+      const r = await fetch(`https://${host}.finance.yahoo.com/v8/finance/chart/NVDA?range=2y&interval=1d`, {
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+      })
+      if (!r.ok) continue
+      const result = (await r.json())?.chart?.result?.[0]
+      const closes = result?.indicators?.quote?.[0]?.close
+      if (!result?.timestamp || !closes) continue
+      const points = result.timestamp
+        .map((t, i) => ({ t: t * 1000, c: closes[i] == null ? null : Math.round(closes[i] * 100) / 100 }))
+        .filter(p => p.c !== null)
+      const price = result.meta.regularMarketPrice ?? points[points.length - 1]?.c
+      const prev = points.length >= 2 ? points[points.length - 2].c : price
+      const data = { price, previousClose: prev, updatedAt: Date.now(), points }
+      nvdaCache = { at: Date.now(), data }
+      return res.json(data)
+    } catch { /* try the next host */ }
+  }
+  if (nvdaCache) return res.json(nvdaCache.data)
+  res.status(502).json({ error: 'Stock price unavailable' })
+})
 
 app.get('/api/cups', async (req, res) => {
   try {

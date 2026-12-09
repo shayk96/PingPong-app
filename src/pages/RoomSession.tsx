@@ -731,7 +731,7 @@ export default function RoomSession() {
       }
 
       // Create new match
-      const result = await createMatch(input)
+      const result = await createMatch(input, { celebrate: false })
       if (result?.id) {
         setMatchBackendIds(prev => new Map(prev).set(editingMatchIdx, result.id))
       }

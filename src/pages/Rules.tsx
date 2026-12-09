@@ -176,9 +176,10 @@ function GlickoRules({ title }: { title: string }) {
             ['Win streak bonus', '+1 per 5 wins in a row (5–9: +1, 10–14: +2…). Loser unaffected'],
             ['Streak breaker', 'Ending your losing streak of 5+ moves both players ×1.25 (10+: ×1.5)'],
             ['Minimum', 'Winner always gains at least 1, loser always loses at least 1'],
+            ['Maximum', 'No game moves anyone more than 35 points, up or down'],
           ]}
         />
-        <p className="text-xs text-gray-500">Typical sizes between regulars: an even 11–9 is about ±7, an expected win about +3, an upset 10–20. A new player's first games move 20–50.</p>
+        <p className="text-xs text-gray-500">Typical sizes between regulars: an even 11–9 is about ±7, an expected win about +3, an upset 10–20. A new player's first games move 20–35.</p>
       </Section>
     </>
   )

@@ -44,6 +44,10 @@ import { SeasonFilter } from '../components/season/SeasonFilter'
 import { SeasonBadgePill } from '../components/season/SeasonBadgePill'
 import { LuckyPointsChart } from '../components/profile/LuckyPointsChart'
 import { CertaintyChart } from '../components/profile/CertaintyChart'
+import { NvdaToggle } from '../components/profile/NvdaToggle'
+import { NVDA_COLOR, closeAt, correlation, describeCorrelation, useNvda } from '../lib/nvda'
+
+const DAY_MS = 24 * 60 * 60 * 1000
 
 function toInputDate(d: Date): string {
   const y = d.getFullYear()
@@ -137,6 +141,8 @@ export default function PlayerProfile() {
   const [rangeFrom, setRangeFrom] = useState<Date>(() => new Date(Date.now() - 30 * 24 * 60 * 60 * 1000))
   const [rangeTo, setRangeTo] = useState<Date>(() => new Date())
   const [showSlope, setShowSlope] = useState(false)
+  const [showNvda, setShowNvda] = useState(false)
+  const nvda = useNvda(true)
   const [gamesModal, setGamesModal] = useState<{
     title: string
     subtitle: string
@@ -436,8 +442,31 @@ export default function PlayerProfile() {
       })
     }
 
-    return { datasets, trendSlopePerDay }
-  }, [seasonEloHistory, graphRange, rangeFrom, rangeTo])
+    let nvdaCorrelation: number | null = null
+    if (showNvda && nvda.data && data.length > 0) {
+      const from = data[0].x.getTime() - DAY_MS
+      const to = data[data.length - 1].x.getTime() + DAY_MS
+      datasets.push({
+        label: 'NVDA',
+        data: nvda.data.points.filter(p => p.t >= from && p.t <= to).map(p => ({ x: new Date(p.t), y: p.c })),
+        yAxisID: 'nvda',
+        borderColor: NVDA_COLOR,
+        backgroundColor: NVDA_COLOR,
+        borderWidth: 1.5,
+        pointRadius: 0,
+        pointHoverRadius: 4,
+        fill: false,
+        tension: 0.2,
+      })
+      const points = nvda.data.points
+      nvdaCorrelation = correlation(data.flatMap(p => {
+        const c = closeAt(points, p.x.getTime())
+        return c === null ? [] : [[p.y, c] as [number, number]]
+      }))
+    }
+
+    return { datasets, trendSlopePerDay, nvdaCorrelation }
+  }, [seasonEloHistory, graphRange, rangeFrom, rangeTo, showNvda, nvda.data])
 
   // Extend the x-axis a little past the first/last points so edge markers aren't clipped
   const xBounds = useMemo(() => {
@@ -493,7 +522,13 @@ export default function PlayerProfile() {
       y: {
         ticks: { color: '#9ca3af' },
         grid: { color: 'rgba(75, 75, 75, 0.3)' },
-      }
+      },
+      nvda: {
+        display: showNvda && !!nvda.data,
+        position: 'right' as const,
+        ticks: { color: NVDA_COLOR, callback: (v: number | string) => `$${Math.round(Number(v))}` },
+        grid: { drawOnChartArea: false },
+      },
     }
   }
 
@@ -961,6 +996,14 @@ export default function PlayerProfile() {
                   Slope
                 </button>
               )}
+              <NvdaToggle on={showNvda} onToggle={() => setShowNvda(v => !v)} data={nvda.data} error={nvda.error} />
+            </div>
+          )}
+          {showNvda && chartData.nvdaCorrelation != null && (
+            <div className="mt-2 text-center text-xs">
+              <span className="text-gray-400">ELO vs NVDA: </span>
+              <span className="font-semibold text-white">{chartData.nvdaCorrelation.toFixed(2)}</span>
+              <span className="text-gray-500"> · {describeCorrelation(chartData.nvdaCorrelation)}</span>
             </div>
           )}
           {showSlope && chartData.trendSlopePerDay !== null && chartData.trendSlopePerDay !== undefined && (
