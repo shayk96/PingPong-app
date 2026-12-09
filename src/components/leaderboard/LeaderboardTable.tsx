@@ -156,6 +156,11 @@ export function LeaderboardTable({ entries, matches = [], seasonBadges }: Leader
             <div className="flex-shrink-0 text-right leading-tight">
               <div className="text-xs text-success">{entry.wins}W</div>
               <div className="text-xs text-error">{entry.losses}L</div>
+              {entry.wins + entry.losses > 0 && (
+                <div className="text-[10px] text-gray-400" title="Win rate">
+                  {Math.round((entry.wins / (entry.wins + entry.losses)) * 100)}%
+                </div>
+              )}
             </div>
 
             {/* ELO */}
