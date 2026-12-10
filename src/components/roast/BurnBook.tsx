@@ -1,0 +1,141 @@
+import { useEffect, useState } from 'react'
+import { addRoast, deleteRoast, type Roast } from '../../lib/api'
+import { invalidateRoasts, loadRoasts } from '../../lib/celebrationFacts'
+import type { User } from '../../types'
+
+const MAX_LENGTH = 140
+
+/** Leaderboard box: write burns (Hebrew or English) and spin a random one at a player */
+export function BurnBook({ players }: { players: User[] }) {
+  const [roasts, setRoasts] = useState<Roast[] | null>(null)
+  const [targetId, setTargetId] = useState('')
+  const [shown, setShown] = useState<Roast | null>(null)
+  const [draft, setDraft] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null)
+  const [showAll, setShowAll] = useState(false)
+
+  useEffect(() => {
+    loadRoasts().then(setRoasts, () => setRoasts([]))
+  }, [])
+
+  const target = players.find(p => p.id === targetId)
+
+  const spin = () => {
+    if (!roasts?.length) return
+    const pool = roasts.length > 1 ? roasts.filter(r => r.id !== shown?.id) : roasts
+    setShown(pool[Math.floor(Math.random() * pool.length)])
+  }
+
+  const save = async () => {
+    const text = draft.trim()
+    if (!text) return
+    setSaving(true)
+    setMessage(null)
+    try {
+      const roast = await addRoast(text)
+      invalidateRoasts()
+      setRoasts(prev => [roast, ...(prev ?? [])])
+      setDraft('')
+      setMessage({ text: 'Added to the Burn Book 🔥' })
+    } catch (err) {
+      setMessage({ text: err instanceof Error ? err.message : 'Failed to save', error: true })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const remove = async (roast: Roast) => {
+    if (!window.confirm(`Delete this burn?\n\n${roast.text}`)) return
+    try {
+      await deleteRoast(roast.id)
+      invalidateRoasts()
+      setRoasts(prev => prev?.filter(r => r.id !== roast.id) ?? null)
+      if (shown?.id === roast.id) setShown(null)
+    } catch {
+      setMessage({ text: 'Failed to delete', error: true })
+    }
+  }
+
+  return (
+    <section className="mt-6 mb-4">
+      <h2 className="text-lg font-semibold text-white mb-3">🔥 Burn Book</h2>
+      <div className="bg-background-light rounded-2xl p-4 border border-background-lighter space-y-4">
+        <div>
+          <div className="flex gap-2">
+            <select
+              value={targetId}
+              onChange={e => setTargetId(e.target.value)}
+              className="flex-1 min-w-0 px-2 py-2 rounded-lg bg-background border border-background-lighter text-gray-200 text-sm focus:outline-none focus:ring-1 focus:ring-accent/50"
+            >
+              <option value="">Burn anyone…</option>
+              {[...players].sort((a, b) => a.displayName.localeCompare(b.displayName)).map(p => (
+                <option key={p.id} value={p.id}>{p.displayName}</option>
+              ))}
+            </select>
+            <button
+              onClick={spin}
+              disabled={!roasts?.length}
+              className="flex-shrink-0 px-3 py-2 rounded-lg bg-accent text-white text-sm font-semibold hover:bg-accent/90 disabled:opacity-40 transition-colors"
+            >
+              🎲 Roast Roulette
+            </button>
+          </div>
+          {shown && (
+            <div
+              key={shown.id + targetId}
+              dir="auto"
+              className="mt-3 px-4 py-3 rounded-xl bg-red-500/15 border border-red-500/40 text-red-50 text-base font-semibold text-center break-words animate-fade-in"
+              style={{ unicodeBidi: 'plaintext' }}
+            >
+              🔥 {target && <><bdi className="text-red-300">{target.displayName}</bdi>: </>}<bdi>{shown.text}</bdi>
+            </div>
+          )}
+          {roasts && roasts.length === 0 && (
+            <p className="mt-2 text-xs text-gray-500 text-center">The Burn Book is empty. Write the first one below.</p>
+          )}
+        </div>
+
+        <div>
+          <textarea
+            value={draft}
+            onChange={e => setDraft(e.target.value.slice(0, MAX_LENGTH))}
+            dir="auto"
+            rows={2}
+            placeholder="Write a burn… / כתבו עקיצה…"
+            className="w-full px-3 py-2 rounded-lg bg-background border border-background-lighter text-white text-sm placeholder-gray-500 resize-none focus:outline-none focus:ring-1 focus:ring-accent/50"
+          />
+          <div className="mt-1.5 flex items-center justify-between gap-2">
+            <span className="text-[11px] text-gray-500">{draft.length}/{MAX_LENGTH} · shows up in post-game animations too</span>
+            <button
+              onClick={save}
+              disabled={saving || !draft.trim()}
+              className="flex-shrink-0 px-3 py-1.5 rounded-lg bg-background border border-background-lighter text-white text-xs font-semibold hover:border-accent/50 disabled:opacity-40 transition-colors"
+            >
+              {saving ? 'Saving…' : 'Add burn'}
+            </button>
+          </div>
+          {message && <p className={`mt-1 text-xs ${message.error ? 'text-error' : 'text-success'}`}>{message.text}</p>}
+        </div>
+
+        {roasts && roasts.length > 0 && (
+          <div>
+            <button onClick={() => setShowAll(v => !v)} className="text-xs text-gray-400 hover:text-white transition-colors">
+              {showAll ? 'Hide' : 'See'} all burns ({roasts.length})
+            </button>
+            {showAll && (
+              <ul className="mt-2 space-y-1.5 max-h-64 overflow-y-auto">
+                {roasts.map(r => (
+                  <li key={r.id} className="flex items-start gap-2 px-3 py-2 rounded-lg bg-background text-sm text-gray-200">
+                    <span dir="auto" className="flex-1 min-w-0 break-words" style={{ unicodeBidi: 'plaintext' }}>{r.text}</span>
+                    <button onClick={() => remove(r)} className="flex-shrink-0 text-gray-500 hover:text-error" aria-label="Delete burn">✕</button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </div>
+    </section>
+  )
+}

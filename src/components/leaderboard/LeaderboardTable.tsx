@@ -110,12 +110,13 @@ export function LeaderboardTable({ entries, matches = [], seasonBadges }: Leader
 
             {/* Player info */}
             <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <span className={`font-semibold truncate min-w-0 ${entry.isProvisional ? 'text-gray-400' : 'text-white'}`}>
-                  {entry.user.displayName}
-                </span>
+              <div className={`font-semibold truncate ${entry.isProvisional ? 'text-gray-400' : 'text-white'}`}>
+                {entry.user.displayName}
+              </div>
+              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                <span className="text-xs text-yellow-400">{getRatingTier(entry.user.eloRating)}</span>
                 {(seasonBadge || pw > 0 || onFire || onIce) && (
-                  <span className="flex items-center gap-1.5 flex-shrink-0">
+                  <span className="flex items-center gap-1.5">
                     {seasonBadge && <SeasonBadgePill badge={seasonBadge} compact />}
                     {pw > 0 && (
                       <span
@@ -146,9 +147,6 @@ export function LeaderboardTable({ entries, matches = [], seasonBadges }: Leader
                     )}
                   </span>
                 )}
-              </div>
-              <div className="text-xs text-yellow-400">
-                {getRatingTier(entry.user.eloRating)}
               </div>
             </div>
 

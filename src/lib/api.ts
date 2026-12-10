@@ -95,7 +95,16 @@ export async function createMatch(data: {
   const match = await res.json()
   if (celebrate && match?.celebration) {
     window.dispatchEvent(new CustomEvent<MatchCelebration>(MATCH_SAVED_EVENT, {
-      detail: { ...match.celebration, winnerDelta: match.winnerEloDelta, loserDelta: match.loserEloDelta },
+      detail: {
+        ...match.celebration,
+        match,
+        matchId: match.id,
+        seasonNumber: match.seasonNumber,
+        winnerId: match.winnerId,
+        loserId: match.loserId,
+        winnerDelta: match.winnerEloDelta,
+        loserDelta: match.loserEloDelta,
+      },
     }))
   }
   return match
@@ -104,6 +113,12 @@ export async function createMatch(data: {
 export const MATCH_SAVED_EVENT = 'pingpong:match-saved'
 
 export interface MatchCelebration {
+  /** The saved match as returned by the server (createdAt is an ISO string) */
+  match: Record<string, unknown>
+  matchId: string
+  seasonNumber: number
+  winnerId: string
+  loserId: string
   winnerName: string
   loserName: string
   winnerScore: number
@@ -122,6 +137,33 @@ export interface StockSeries {
   previousClose: number
   updatedAt: number
   points: { t: number; c: number }[]
+}
+
+export interface Roast {
+  id: string
+  text: string
+  createdAt: string
+}
+
+export async function fetchRoasts(): Promise<Roast[]> {
+  const res = await fetch(`${API_URL}/roasts`)
+  if (!res.ok) throw new Error('Failed to load the Burn Book')
+  return res.json()
+}
+
+export async function addRoast(text: string): Promise<Roast> {
+  const res = await fetch(`${API_URL}/roasts`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text }),
+  })
+  if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || 'Failed to save')
+  return res.json()
+}
+
+export async function deleteRoast(id: string): Promise<void> {
+  const res = await fetch(`${API_URL}/roasts/${id}`, { method: 'DELETE' })
+  if (!res.ok) throw new Error('Failed to delete')
 }
 
 export async function fetchNvda(): Promise<StockSeries> {

@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { MATCH_SAVED_EVENT, type MatchCelebration } from '../../lib/api'
+import { buildFacts, primeFacts, type Fact } from '../../lib/celebrationFacts'
 
-const DURATION_MS = 3600
+const DURATION_MS = 5600
+const FACTS_START_MS = 1700
 const LAST_VARIANT_KEY = 'pingpong:last-celebration'
 const VARIANTS = ['strike', 'confetti', 'fireworks', 'rocket', 'lightning', 'rain', 'disco', 'kickline', 'neon', 'split'] as const
 type Variant = (typeof VARIANTS)[number]
@@ -254,9 +256,45 @@ const VISUALS: Record<Variant, { el: () => ReactNode; enter: string; glow: strin
   neon: { el: () => <Neon />, enter: 'cel-flicker 1.2s both', glow: '#ec4899' },
 }
 
-function CelebrationView({ c, variant, onDone }: { c: MatchCelebration; variant: Variant; onDone: () => void }) {
+/** One fact at a time, each with an equal share of the time left after the intro */
+function FactTicker({ facts, startedAt }: { facts: Fact[] | null; startedAt: number }) {
+  const [index, setIndex] = useState(-1)
+  const count = facts?.length ?? 0
+
+  useEffect(() => {
+    if (!count) return
+    const elapsed = Date.now() - startedAt
+    const first = Math.max(0, FACTS_START_MS - elapsed)
+    const slot = Math.max(800, (DURATION_MS - Math.max(elapsed, FACTS_START_MS) - 400) / count)
+    const timers = Array.from({ length: count }, (_, i) => setTimeout(() => setIndex(i), first + i * slot))
+    return () => timers.forEach(clearTimeout)
+  }, [count, startedAt])
+
+  const fact = facts?.[index]
+  return (
+    <div className="mt-5 min-h-[3.5rem] flex items-center justify-center">
+      {fact && (
+        <div
+          key={index}
+          dir="auto"
+          className={`max-w-full px-4 py-2 rounded-2xl text-base sm:text-lg font-semibold break-words ${
+            fact.roast ? 'bg-red-500/20 border border-red-500/50 text-red-100' : 'bg-white/10 text-white'
+          }`}
+          style={{ animation: 'cel-rise 0.35s both', unicodeBidi: 'plaintext' }}
+        >
+          {fact.roast && <span className="mr-1">🔥</span>}
+          {fact.who && <><bdi className={fact.roast ? 'text-red-300' : 'text-accent'}>{fact.who}</bdi>{fact.roast ? ': ' : ' '}</>}
+          <bdi>{fact.text}</bdi>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function CelebrationView({ c, variant, facts, onDone }: { c: MatchCelebration; variant: Variant; facts: Fact[] | null; onDone: () => void }) {
   const { title, tagline } = useMemo(() => headlineFor(c), [c])
   const reduced = useMemo(() => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false, [])
+  const [startedAt] = useState(() => Date.now())
   const v = VISUALS[variant]
 
   useEffect(() => {
@@ -297,6 +335,7 @@ function CelebrationView({ c, variant, onDone }: { c: MatchCelebration; variant:
             <span className="text-error">{c.loserName} {c.loserDelta}</span>
           </div>
         </div>
+        <FactTicker facts={facts} startedAt={startedAt} />
       </div>
       <div
         className="absolute inset-x-0 text-center text-[11px] text-gray-500"
@@ -310,16 +349,26 @@ function CelebrationView({ c, variant, onDone }: { c: MatchCelebration; variant:
 
 /** Full-screen bowling-alley style celebration after every saved game; a different animation each time */
 export function MatchCelebrationHost() {
-  const [queue, setQueue] = useState<{ id: number; c: MatchCelebration; variant: Variant }[]>([])
+  const [queue, setQueue] = useState<{ id: number; c: MatchCelebration; variant: Variant; facts: Fact[] | null }[]>([])
 
   useEffect(() => {
-    let id = 0
+    let nextId = 0
     const onSaved = (e: Event) => {
       const c = (e as CustomEvent<MatchCelebration>).detail
-      setQueue(q => [...q, { id: ++id, c, variant: nextVariant() }])
+      const id = ++nextId
+      setQueue(q => [...q, { id, c, variant: nextVariant(), facts: null }])
+      buildFacts(c)
+        .then(facts => setQueue(q => q.map(item => (item.id === id ? { ...item, facts } : item))))
+        .catch(() => {})
     }
+    const onVisible = () => document.visibilityState === 'visible' && primeFacts()
+    primeFacts()
     window.addEventListener(MATCH_SAVED_EVENT, onSaved)
-    return () => window.removeEventListener(MATCH_SAVED_EVENT, onSaved)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.removeEventListener(MATCH_SAVED_EVENT, onSaved)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
   }, [])
 
   const current = queue[0]
@@ -328,7 +377,7 @@ export function MatchCelebrationHost() {
   return (
     <>
       <style>{CSS}</style>
-      <CelebrationView key={current.id} c={current.c} variant={current.variant} onDone={done} />
+      <CelebrationView key={current.id} c={current.c} variant={current.variant} facts={current.facts} onDone={done} />
     </>
   )
 }

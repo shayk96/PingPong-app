@@ -181,6 +181,14 @@ const cupSchema = new mongoose.Schema({
 }, { minimize: false })
 const Cup = mongoose.model('Cup', cupSchema)
 
+// Burn Book: user-submitted roast lines, shown on demand and in post-game celebrations
+const roastSchema = new mongoose.Schema({
+  id: { type: String, required: true, unique: true },
+  text: { type: String, required: true },
+  createdAt: { type: Date, default: Date.now },
+})
+const Roast = mongoose.model('Roast', roastSchema)
+
 // Generate unique ID
 function generateId() {
   return Date.now().toString(36) + Math.random().toString(36).substr(2)
@@ -1289,6 +1297,40 @@ app.delete('/api/room', async (req, res) => {
 })
 
 // ============ Cup Endpoints ============
+
+const ROAST_MAX_LENGTH = 140
+
+app.get('/api/roasts', async (req, res) => {
+  try {
+    const roasts = await Roast.find().sort({ createdAt: -1 }).limit(500).lean()
+    res.json(roasts.map(r => ({ id: r.id, text: r.text, createdAt: r.createdAt })))
+  } catch {
+    res.status(500).json({ error: 'Failed to load roasts' })
+  }
+})
+
+app.post('/api/roasts', async (req, res) => {
+  const text = typeof req.body?.text === 'string' ? req.body.text.replace(/\s+/g, ' ').trim() : ''
+  if (!text) return res.status(400).json({ error: 'Write something first' })
+  if (text.length > ROAST_MAX_LENGTH) return res.status(400).json({ error: `Keep it under ${ROAST_MAX_LENGTH} characters` })
+  try {
+    if (await Roast.exists({ text })) return res.status(409).json({ error: 'That one is already in the Burn Book' })
+    const roast = await Roast.create({ id: generateId(), text })
+    res.status(201).json({ id: roast.id, text: roast.text, createdAt: roast.createdAt })
+  } catch {
+    res.status(500).json({ error: 'Failed to save roast' })
+  }
+})
+
+app.delete('/api/roasts/:id', async (req, res) => {
+  try {
+    const { deletedCount } = await Roast.deleteOne({ id: req.params.id })
+    if (!deletedCount) return res.status(404).json({ error: 'Roast not found' })
+    res.json({ ok: true })
+  } catch {
+    res.status(500).json({ error: 'Failed to delete roast' })
+  }
+})
 
 const CUP_STATUSES = ['active', 'paused', 'completed', 'cancelled']
 const CUP_KEY_RE = /^\d+-\d+-\d+$/

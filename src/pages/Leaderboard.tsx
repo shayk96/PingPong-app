@@ -9,6 +9,7 @@ import { usePlayers } from '../hooks/usePlayers'
 import { useMatches } from '../hooks/useMatches'
 import { useSeason } from '../hooks/useSeason'
 import { LeagueCertaintyChart } from '../components/profile/CertaintyChart'
+import { BurnBook } from '../components/roast/BurnBook'
 import { useLeaderboard, useRecentMatchesWithPlayers, activePlayerIds } from '../hooks/useStats'
 import { LeaderboardTable } from '../components/leaderboard/LeaderboardTable'
 import { MatchCard } from '../components/match/MatchCard'
@@ -653,6 +654,8 @@ export default function Leaderboard() {
           </div>
         </section>
       )}
+
+      <BurnBook players={activeUsers} />
 
       <LeagueCertaintyChart
         players={activeUsers}

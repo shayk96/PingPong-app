@@ -103,7 +103,7 @@ export function usePlayerStats(
 }
 
 // Minimum games required for established ranking
-const MIN_GAMES_FOR_RANKING = 5
+export const MIN_GAMES_FOR_RANKING = 5
 
 // Inactivity settings (must match server)
 const INACTIVITY_GRACE_DAYS = 14
@@ -173,86 +173,96 @@ export function useLeaderboard(
   includeInactive: boolean = false,
   seasonNumber?: number
 ): LeaderboardEntry[] {
-  return useMemo(() => {
-    const seasonRecord = new Map<string, { wins: number; losses: number }>()
-    if (seasonNumber !== undefined) {
-      for (const m of matches) {
-        if ((m.seasonNumber ?? 1) !== seasonNumber) continue
-        const w = seasonRecord.get(m.winnerId) ?? { wins: 0, losses: 0 }
-        w.wins++
-        seasonRecord.set(m.winnerId, w)
-        const l = seasonRecord.get(m.loserId) ?? { wins: 0, losses: 0 }
-        l.losses++
-        seasonRecord.set(m.loserId, l)
+  return useMemo(
+    () => computeLeaderboard(players, matches, includeInactive, seasonNumber),
+    [players, matches, includeInactive, seasonNumber],
+  )
+}
+
+export function computeLeaderboard(
+  players: User[],
+  matches: Match[],
+  includeInactive: boolean = false,
+  seasonNumber?: number
+): LeaderboardEntry[] {
+  const seasonRecord = new Map<string, { wins: number; losses: number }>()
+  if (seasonNumber !== undefined) {
+    for (const m of matches) {
+      if ((m.seasonNumber ?? 1) !== seasonNumber) continue
+      const w = seasonRecord.get(m.winnerId) ?? { wins: 0, losses: 0 }
+      w.wins++
+      seasonRecord.set(m.winnerId, w)
+      const l = seasonRecord.get(m.loserId) ?? { wins: 0, losses: 0 }
+      l.losses++
+      seasonRecord.set(m.loserId, l)
+    }
+  }
+  const recordOf = (user: User) =>
+    seasonNumber !== undefined
+      ? seasonRecord.get(user.id) ?? { wins: 0, losses: 0 }
+      : { wins: user.wins || 0, losses: user.losses || 0 }
+
+  const activity = classifyActivity(players, matches, seasonNumber)
+  const inactiveIds = new Set(players.filter(p => activity.get(p.id) === 'inactive').map(p => p.id))
+
+  const playersToRank = players.filter(
+    p =>
+      !isRetiredIn(p, seasonNumber) &&
+      activity.get(p.id) !== 'absent' &&
+      (includeInactive || !inactiveIds.has(p.id))
+  )
+
+  // Tiebreaks are decided among ranked players only, so unranked ones are sorted apart
+  // and merged back by ELO (ranked first when level).
+  const seasonMatches =
+    seasonNumber === undefined ? matches : matches.filter(m => (m.seasonNumber ?? 1) === seasonNumber)
+  const isRanked = (p: User) => {
+    const r = recordOf(p)
+    return r.wins + r.losses >= MIN_GAMES_FOR_RANKING
+  }
+  const sortGroup = (list: User[]) =>
+    sortByEloWithTiebreak(list, p => ({ id: p.id, elo: p.eloRating, ...recordOf(p) }), seasonMatches)
+  const ranked = sortGroup(playersToRank.filter(isRanked))
+  const unranked = sortGroup(playersToRank.filter(p => !isRanked(p)))
+  const sortedPlayers: User[] = []
+  while (ranked.length || unranked.length) {
+    if (!unranked.length || (ranked.length && ranked[0].eloRating >= unranked[0].eloRating)) sortedPlayers.push(ranked.shift()!)
+    else sortedPlayers.push(unranked.shift()!)
+  }
+
+  const recentMatches = [...matches].sort(
+    (a, b) => b.createdAt.getTime() - a.createdAt.getTime()
+  )
+  const lastMatch = recentMatches[0]
+
+  let establishedRank = 0
+  const leaderboard: LeaderboardEntry[] = sortedPlayers.map((user) => {
+    const record = recordOf(user)
+    const isProvisional = record.wins + record.losses < MIN_GAMES_FOR_RANKING
+    const inactive = inactiveIds.has(user.id)
+    if (!isProvisional) establishedRank++
+
+    let rankChange = 0
+    if (lastMatch) {
+      if (user.id === lastMatch.winnerId) {
+        rankChange = lastMatch.winnerEloDelta > 20 ? 1 : 0
+      } else if (user.id === lastMatch.loserId) {
+        rankChange = lastMatch.loserEloDelta < -20 ? -1 : 0
       }
     }
-    const recordOf = (user: User) =>
-      seasonNumber !== undefined
-        ? seasonRecord.get(user.id) ?? { wins: 0, losses: 0 }
-        : { wins: user.wins || 0, losses: user.losses || 0 }
 
-    const activity = classifyActivity(players, matches, seasonNumber)
-    const inactiveIds = new Set(players.filter(p => activity.get(p.id) === 'inactive').map(p => p.id))
-
-    const playersToRank = players.filter(
-      p =>
-        !isRetiredIn(p, seasonNumber) &&
-        activity.get(p.id) !== 'absent' &&
-        (includeInactive || !inactiveIds.has(p.id))
-    )
-
-    // Tiebreaks are decided among ranked players only, so unranked ones are sorted apart
-    // and merged back by ELO (ranked first when level).
-    const seasonMatches =
-      seasonNumber === undefined ? matches : matches.filter(m => (m.seasonNumber ?? 1) === seasonNumber)
-    const isRanked = (p: User) => {
-      const r = recordOf(p)
-      return r.wins + r.losses >= MIN_GAMES_FOR_RANKING
+    return {
+      user,
+      rank: isProvisional ? 0 : establishedRank,
+      wins: record.wins,
+      losses: record.losses,
+      rankChange,
+      isProvisional,
+      isInactive: inactive || undefined
     }
-    const sortGroup = (list: User[]) =>
-      sortByEloWithTiebreak(list, p => ({ id: p.id, elo: p.eloRating, ...recordOf(p) }), seasonMatches)
-    const ranked = sortGroup(playersToRank.filter(isRanked))
-    const unranked = sortGroup(playersToRank.filter(p => !isRanked(p)))
-    const sortedPlayers: User[] = []
-    while (ranked.length || unranked.length) {
-      if (!unranked.length || (ranked.length && ranked[0].eloRating >= unranked[0].eloRating)) sortedPlayers.push(ranked.shift()!)
-      else sortedPlayers.push(unranked.shift()!)
-    }
+  })
 
-    const recentMatches = [...matches].sort(
-      (a, b) => b.createdAt.getTime() - a.createdAt.getTime()
-    )
-    const lastMatch = recentMatches[0]
-
-    let establishedRank = 0
-    const leaderboard: LeaderboardEntry[] = sortedPlayers.map((user) => {
-      const record = recordOf(user)
-      const isProvisional = record.wins + record.losses < MIN_GAMES_FOR_RANKING
-      const inactive = inactiveIds.has(user.id)
-      if (!isProvisional) establishedRank++
-
-      let rankChange = 0
-      if (lastMatch) {
-        if (user.id === lastMatch.winnerId) {
-          rankChange = lastMatch.winnerEloDelta > 20 ? 1 : 0
-        } else if (user.id === lastMatch.loserId) {
-          rankChange = lastMatch.loserEloDelta < -20 ? -1 : 0
-        }
-      }
-
-      return {
-        user,
-        rank: isProvisional ? 0 : establishedRank,
-        wins: record.wins,
-        losses: record.losses,
-        rankChange,
-        isProvisional,
-        isInactive: inactive || undefined
-      }
-    })
-
-    return leaderboard
-  }, [players, matches, includeInactive, seasonNumber])
+  return leaderboard
 }
 
 /**
