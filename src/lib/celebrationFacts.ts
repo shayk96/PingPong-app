@@ -100,7 +100,11 @@ export async function buildFacts(c: MatchCelebration): Promise<Fact[]> {
 
   const W = c.winnerName
   const L = c.loserName
-  const must: Fact[] = [{ who: W, text: `got +${c.winnerDelta} points!` }]
+  const lost = Math.abs(c.loserDelta)
+  const must: Fact[] = [
+    { who: W, text: `got +${c.winnerDelta} points!` },
+    { who: L, text: `lost ${lost} point${lost === 1 ? '' : 's'}` },
+  ]
   const extra: Fact[] = []
 
   const wNow = rankOf(after, c.winnerId)
@@ -156,9 +160,9 @@ export async function buildFacts(c: MatchCelebration): Promise<Fact[]> {
   }
 
   const shuffled = extra.sort(() => Math.random() - 0.5)
-  const facts = [...must, ...shuffled].slice(0, 4)
+  const facts = [...must, ...shuffled].slice(0, 7)
   if (roasts.length && Math.random() < ROAST_CHANCE) {
-    facts.splice(Math.min(facts.length, 1 + Math.floor(Math.random() * facts.length)), 0, { who: L, text: pick(roasts).text, roast: true })
+    facts.push({ who: L, text: pick(roasts).text, roast: true })
   }
   return facts
 }

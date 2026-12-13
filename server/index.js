@@ -864,9 +864,10 @@ app.post('/api/matches', async (req, res) => {
       }
     ])
 
-    const recent = await Match.find({ seasonNumber, $or: [{ winnerId }, { loserId }] })
+    const players = [winnerId, loserId]
+    const recent = await Match.find({ seasonNumber, $or: [{ winnerId: { $in: players } }, { loserId: { $in: players } }] })
       .sort({ createdAt: -1 })
-      .limit(60)
+      .limit(200)
       .lean()
     const winsInARow = (pid, list) => {
       let n = 0

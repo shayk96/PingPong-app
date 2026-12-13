@@ -2,8 +2,6 @@ import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from
 import { MATCH_SAVED_EVENT, type MatchCelebration } from '../../lib/api'
 import { buildFacts, primeFacts, type Fact } from '../../lib/celebrationFacts'
 
-const DURATION_MS = 5600
-const FACTS_START_MS = 1700
 const LAST_VARIANT_KEY = 'pingpong:last-celebration'
 const VARIANTS = ['strike', 'confetti', 'fireworks', 'rocket', 'lightning', 'rain', 'disco', 'kickline', 'neon', 'split'] as const
 type Variant = (typeof VARIANTS)[number]
@@ -40,6 +38,7 @@ function headlineFor(c: MatchCelebration): { title: string; tagline: string } {
 }
 
 const CSS = `
+@keyframes cel-in { from { opacity: 0 } to { opacity: 1 } }
 @keyframes cel-fade { 0% { opacity: 0 } 8% { opacity: 1 } 88% { opacity: 1 } 100% { opacity: 0 } }
 @keyframes cel-zoom { 0% { transform: scale(0.2); opacity: 0 } 55% { transform: scale(1.15); opacity: 1 } 70% { transform: scale(0.95) } 100% { transform: scale(1) } }
 @keyframes cel-slam { 0% { transform: translateY(-120vh) rotate(-8deg) } 60% { transform: translateY(0) rotate(3deg) } 75% { transform: translateY(-14px) rotate(-1deg) } 100% { transform: translateY(0) rotate(0) } }
@@ -256,92 +255,93 @@ const VISUALS: Record<Variant, { el: () => ReactNode; enter: string; glow: strin
   neon: { el: () => <Neon />, enter: 'cel-flicker 1.2s both', glow: '#ec4899' },
 }
 
-/** One fact at a time, each with an equal share of the time left after the intro */
-function FactTicker({ facts, startedAt }: { facts: Fact[] | null; startedAt: number }) {
-  const [index, setIndex] = useState(-1)
-  const count = facts?.length ?? 0
-
-  useEffect(() => {
-    if (!count) return
-    const elapsed = Date.now() - startedAt
-    const first = Math.max(0, FACTS_START_MS - elapsed)
-    const slot = Math.max(800, (DURATION_MS - Math.max(elapsed, FACTS_START_MS) - 400) / count)
-    const timers = Array.from({ length: count }, (_, i) => setTimeout(() => setIndex(i), first + i * slot))
-    return () => timers.forEach(clearTimeout)
-  }, [count, startedAt])
-
-  const fact = facts?.[index]
+/** Every stat for the game in one list; the burn (if any) stands out in red */
+function StatsList({ facts }: { facts: Fact[] | null }) {
+  if (!facts) {
+    return (
+      <div className="space-y-2" aria-label="Loading stats">
+        {[0, 1, 2].map(i => <div key={i} className="h-9 rounded-xl bg-white/5 animate-pulse" />)}
+      </div>
+    )
+  }
+  if (facts.length === 0) return null
   return (
-    <div className="mt-5 min-h-[3.5rem] flex items-center justify-center">
-      {fact && (
-        <div
-          key={index}
+    <ul className="space-y-2">
+      {facts.map((fact, i) => (
+        <li
+          key={i}
           dir="auto"
-          className={`max-w-full px-4 py-2 rounded-2xl text-base sm:text-lg font-semibold break-words ${
-            fact.roast ? 'bg-red-500/20 border border-red-500/50 text-red-100' : 'bg-white/10 text-white'
+          className={`px-3 py-2 rounded-xl text-start text-sm sm:text-base font-medium break-words ${
+            fact.roast ? 'bg-red-500/20 border border-red-500/50 text-red-100' : 'bg-white/[0.06] text-gray-100'
           }`}
-          style={{ animation: 'cel-rise 0.35s both', unicodeBidi: 'plaintext' }}
+          style={{ animation: `cel-rise 0.35s ${0.08 * i}s both`, unicodeBidi: 'plaintext' }}
         >
           {fact.roast && <span className="mr-1">🔥</span>}
-          {fact.who && <><bdi className={fact.roast ? 'text-red-300' : 'text-accent'}>{fact.who}</bdi>{fact.roast ? ': ' : ' '}</>}
+          {fact.who && <><bdi className={`font-semibold ${fact.roast ? 'text-red-300' : 'text-accent'}`}>{fact.who}</bdi>{fact.roast ? ': ' : ' '}</>}
           <bdi>{fact.text}</bdi>
-        </div>
-      )}
-    </div>
+        </li>
+      ))}
+    </ul>
   )
 }
 
-function CelebrationView({ c, variant, facts, onDone }: { c: MatchCelebration; variant: Variant; facts: Fact[] | null; onDone: () => void }) {
+function CelebrationView({ c, variant, facts, onClose }: { c: MatchCelebration; variant: Variant; facts: Fact[] | null; onClose: () => void }) {
   const { title, tagline } = useMemo(() => headlineFor(c), [c])
   const reduced = useMemo(() => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false, [])
-  const [startedAt] = useState(() => Date.now())
   const v = VISUALS[variant]
 
   useEffect(() => {
-    const t = setTimeout(onDone, DURATION_MS)
-    return () => clearTimeout(t)
-  }, [onDone])
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
 
   return (
     <div
-      className="fixed inset-0 z-[100] overflow-hidden bg-black/70 backdrop-blur-[2px] cursor-pointer select-none"
-      style={{ animation: `cel-fade ${DURATION_MS}ms ease-in-out both` }}
-      onClick={onDone}
-      role="status"
-      aria-live="polite"
+      className="fixed inset-0 z-[100] overflow-hidden bg-black/70 backdrop-blur-[2px] select-none"
+      style={{ animation: 'cel-in 0.3s ease-out both' }}
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
       data-variant={variant}
     >
       {!reduced && <div className="absolute inset-0 pointer-events-none">{v.el()}</div>}
       <div
-        className="absolute inset-0 flex flex-col items-center justify-center px-4 text-center pointer-events-none"
-        style={{ paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' }}
+        className="absolute inset-0 flex items-center justify-center px-4"
+        style={{ paddingTop: 'calc(1rem + env(safe-area-inset-top))', paddingBottom: 'calc(1rem + env(safe-area-inset-bottom))' }}
       >
-        <div className="max-w-full" style={{ animation: reduced ? undefined : v.enter }}>
-          <div
-            className="font-display font-black leading-none tracking-tight text-white break-words"
-            style={{ fontSize: 'clamp(2.25rem, 13vw, 5rem)', textShadow: `0 0 18px ${v.glow}, 0 0 42px ${v.glow}, 0 4px 0 rgba(0,0,0,0.5)` }}
+        <div
+          className="relative w-full max-w-sm max-h-full overflow-y-auto rounded-3xl border border-white/10 bg-background/85 backdrop-blur-md px-5 pt-10 pb-5 text-center shadow-2xl"
+          style={{ animation: reduced ? undefined : 'cel-zoom 0.5s 0.35s both', boxShadow: `0 0 40px ${v.glow}55` }}
+        >
+          <button
+            onClick={onClose}
+            aria-label="Close"
+            className="absolute top-3 right-3 w-9 h-9 flex items-center justify-center rounded-full bg-white/10 text-gray-200 text-lg hover:bg-white/20 active:scale-95 transition"
           >
-            {title}
+            ✕
+          </button>
+
+          <div style={{ animation: reduced ? undefined : v.enter }}>
+            <div
+              className="font-display font-black leading-none tracking-tight text-white break-words"
+              style={{ fontSize: 'clamp(2rem, 11vw, 3.25rem)', textShadow: `0 0 18px ${v.glow}, 0 0 42px ${v.glow}` }}
+            >
+              {title}
+            </div>
+          </div>
+          <div className="mt-2 text-sm text-gray-300">{tagline}</div>
+
+          <div className="mt-4 text-lg font-bold text-white break-words">
+            <bdi>{c.winnerName}</bdi> <span className="text-gray-400 font-normal">beats</span> <bdi>{c.loserName}</bdi>
+          </div>
+          <div className="text-3xl font-display font-bold text-white">{c.winnerScore}–{c.loserScore}</div>
+
+          <div className="mt-5 text-left">
+            <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-gray-500">Stats</div>
+            <StatsList facts={facts} />
           </div>
         </div>
-        <div className="max-w-full" style={{ animation: 'cel-rise 0.5s 1.1s both' }}>
-          <div className="mt-3 text-base sm:text-lg text-gray-200">{tagline}</div>
-          <div className="mt-4 text-xl sm:text-2xl font-bold text-white break-words">
-            {c.winnerName} <span className="text-gray-400 font-normal">beats</span> {c.loserName}
-          </div>
-          <div className="mt-1 text-3xl font-display font-bold text-white">{c.winnerScore}–{c.loserScore}</div>
-          <div className="mt-3 flex flex-wrap justify-center gap-x-4 gap-y-1 text-sm sm:text-base font-semibold">
-            <span className="text-success">{c.winnerName} +{c.winnerDelta}</span>
-            <span className="text-error">{c.loserName} {c.loserDelta}</span>
-          </div>
-        </div>
-        <FactTicker facts={facts} startedAt={startedAt} />
-      </div>
-      <div
-        className="absolute inset-x-0 text-center text-[11px] text-gray-500"
-        style={{ bottom: 'calc(1.25rem + env(safe-area-inset-bottom))' }}
-      >
-        Tap to close
       </div>
     </div>
   )
@@ -372,12 +372,12 @@ export function MatchCelebrationHost() {
   }, [])
 
   const current = queue[0]
-  const done = useMemo(() => () => setQueue(q => q.slice(1)), [])
+  const close = useMemo(() => () => setQueue(q => q.slice(1)), [])
   if (!current) return null
   return (
     <>
       <style>{CSS}</style>
-      <CelebrationView key={current.id} c={current.c} variant={current.variant} facts={current.facts} onDone={done} />
+      <CelebrationView key={current.id} c={current.c} variant={current.variant} facts={current.facts} onClose={close} />
     </>
   )
 }
