@@ -3,14 +3,10 @@ import { MATCH_SAVED_EVENT, type MatchCelebration } from '../../lib/api'
 import { buildFacts, primeFacts, type Fact } from '../../lib/celebrationFacts'
 
 const LAST_VARIANT_KEY = 'pingpong:last-celebration'
-const VARIANTS = ['strike', 'confetti', 'fireworks', 'rocket', 'lightning', 'rain', 'disco', 'kickline', 'neon', 'split'] as const
+const VARIANTS = ['confetti', 'fireworks', 'rocket', 'lightning', 'rain', 'disco', 'neon'] as const
 type Variant = (typeof VARIANTS)[number]
 
 const VIEW_W = typeof window === 'undefined' ? 400 : window.innerWidth
-/** Pin width that keeps a row of ten on a narrow phone */
-const PIN_SMALL = Math.max(14, Math.min(22, Math.floor(VIEW_W / 17)))
-const PIN_SPACING = Math.max(16, Math.min(22, Math.floor(VIEW_W / 18)))
-
 const PALETTE = ['#f97316', '#facc15', '#22c55e', '#3b82f6', '#a855f7', '#ec4899', '#ffffff', '#14b8a6']
 const rand = (a: number, b: number) => a + Math.random() * (b - a)
 const pick = <T,>(xs: readonly T[]) => xs[Math.floor(Math.random() * xs.length)]
@@ -32,7 +28,7 @@ const TITLES = {
   streak: ['UNSTOPPABLE!', 'BEAST MODE!', 'ON FIRE! 🔥', 'CAN’T STOP!', 'HEATING UP!', 'MACHINE! 🤖'],
   clutch: ['ICE COLD! 🧊', 'NERVES OF STEEL!', 'PHOTO FINISH!', 'CLUTCH!', 'HEART ATTACK! 💓'],
   crush: ['SMASH!', 'KABOOM! 💥', 'DEMOLISHED!', 'WRECKED!', 'OBLITERATED!', 'SPICY! 🌶️'],
-  normal: ['SMASH!', 'WHAM!', 'BOOM!', 'CHEF’S KISS! 👌', 'NICE ONE!', 'STRIKE! 🎳', 'POW!'],
+  normal: ['SMASH!', 'WHAM!', 'BOOM!', 'CHEF’S KISS! 👌', 'NICE ONE!', 'POW!', 'BANG! 💥'],
 } as const
 
 const TAGLINES = {
@@ -42,7 +38,7 @@ const TAGLINES = {
   streak: ['Somebody stop this person', 'Is anyone able to beat them?', 'The table is shaking'],
   clutch: ['Won it when it mattered', 'Pure nerves', 'Too close to watch'],
   crush: ['Someone call an ambulance 🚑', 'That was personal', 'No mercy today'],
-  normal: ['Job done', 'Another one in the bag', 'Clean work', 'Right in the pocket'],
+  normal: ['Job done', 'Another one in the bag', 'Clean work', 'Too easy'],
 } as const
 
 function headlineFor(c: MatchCelebration): { title: string; tagline: string } {
@@ -71,8 +67,6 @@ const CSS = `
 @keyframes cel-bounce { 0% { transform: translateY(40px) scale(0.8); opacity: 0 } 40% { transform: translateY(-20px) scale(1.05); opacity: 1 } 60% { transform: translateY(6px) } 80% { transform: translateY(-4px) } 100% { transform: translateY(0) } }
 @keyframes cel-shake { 0%, 100% { transform: translate(0, 0) } 20% { transform: translate(-8px, 4px) } 40% { transform: translate(7px, -5px) } 60% { transform: translate(-5px, -3px) } 80% { transform: translate(4px, 5px) } }
 @keyframes cel-rise { from { transform: translateY(18px); opacity: 0 } to { transform: translateY(0); opacity: 1 } }
-@keyframes cel-ball-up { 0% { transform: translate(-50%, 60vh) scale(1.6) rotate(0) } 100% { transform: translate(-50%, 0) scale(0.55) rotate(720deg) } }
-@keyframes cel-pin-fly { 0%, 30% { transform: translate(0, 0) rotate(0); opacity: 1 } 100% { transform: translate(var(--dx), var(--dy)) rotate(var(--rot)); opacity: 0 } }
 @keyframes cel-fall { from { transform: translate(0, -15vh) rotate(0) } to { transform: translate(var(--sway), 115vh) rotate(var(--rot)) } }
 @keyframes cel-burst { 0% { transform: translate(0, 0) scale(1); opacity: 1 } 100% { transform: translate(var(--dx), var(--dy)) scale(0.3); opacity: 0 } }
 @keyframes cel-rocket { 0% { transform: translate(-15vw, 110vh) rotate(0) } 100% { transform: translate(115vw, -30vh) rotate(0) } }
@@ -80,76 +74,7 @@ const CSS = `
 @keyframes cel-draw { from { stroke-dashoffset: 1200 } to { stroke-dashoffset: 0 } }
 @keyframes cel-spin { to { transform: rotate(360deg) } }
 @keyframes cel-swing { 0% { transform: translate(-50%, -60vh) } 35% { transform: translate(-50%, 0) rotate(12deg) } 55% { transform: translate(-50%, 0) rotate(-10deg) } 75% { transform: translate(-50%, 0) rotate(6deg) } 100% { transform: translate(-50%, 0) rotate(0) } }
-@keyframes cel-hop { 0%, 100% { transform: translateY(0) rotate(0) } 25% { transform: translateY(-38px) rotate(-12deg) } 50% { transform: translateY(0) rotate(0) } 75% { transform: translateY(-20px) rotate(10deg) } }
-@keyframes cel-roll { from { transform: translateX(-20vw) rotate(0) } to { transform: translateX(120vw) rotate(1080deg) } }
-@keyframes cel-split-l { 0%, 35% { transform: translate(0, 0) rotate(0) } 100% { transform: translate(-40vw, -20vh) rotate(-300deg); opacity: 0 } }
-@keyframes cel-split-r { 0%, 35% { transform: translate(0, 0) rotate(0) } 100% { transform: translate(40vw, -20vh) rotate(300deg); opacity: 0 } }
-@keyframes cel-ball-across { 0% { transform: translate(-50%, 60vh) scale(1.4) } 40% { transform: translate(-50%, 0) scale(0.7) } 100% { transform: translate(-50%, -70vh) scale(0.3) } }
 `
-
-function Pin({ size = 28, style }: { size?: number; style?: CSSProperties }) {
-  return (
-    <svg width={size} height={size * 2.5} viewBox="0 0 20 50" style={style}>
-      <path d="M10 0C6 0 5 4 5.5 8 6 11 7 13 6.5 16 4 22 2 28 2.5 36 3 44 6 50 10 50s7-6 7.5-14c.5-8-1.5-14-4-20-.5-3 .5-5 1-8C15 4 14 0 10 0Z" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="0.6" />
-      <rect x="6.2" y="12.2" width="7.6" height="1.5" fill="#dc2626" />
-      <rect x="6" y="15" width="8" height="1.5" fill="#dc2626" />
-    </svg>
-  )
-}
-
-function Ball({ size = 70, style }: { size?: number; style?: CSSProperties }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 40 40" style={style}>
-      <defs>
-        <radialGradient id="cel-ball" cx="35%" cy="30%" r="70%">
-          <stop offset="0%" stopColor="#c084fc" />
-          <stop offset="100%" stopColor="#3b0764" />
-        </radialGradient>
-      </defs>
-      <circle cx="20" cy="20" r="19" fill="url(#cel-ball)" />
-      <circle cx="15" cy="13" r="2.4" fill="#1e1b4b" />
-      <circle cx="22" cy="11" r="2.4" fill="#1e1b4b" />
-      <circle cx="19" cy="19" r="2.8" fill="#1e1b4b" />
-    </svg>
-  )
-}
-
-/** Ten pins in bowling formation, front pin at the bottom */
-const PIN_ROWS = [[0], [-1, 1], [-2, 0, 2], [-3, -1, 1, 3]]
-
-function Strike() {
-  const pins = useMemo(() => PIN_ROWS.flatMap((row, r) => row.map(c => ({
-    x: c * PIN_SPACING, y: -r * PIN_SPACING * 1.2, dx: `${rand(-45, 45)}vw`, dy: `${rand(-60, -10)}vh`, rot: `${rand(-720, 720)}deg`,
-  }))), [])
-  return (
-    <>
-      <div className="absolute left-1/2 top-[22%]">
-        {pins.map((p, i) => (
-          <div key={i} className="absolute" style={{ left: p.x - PIN_SPACING * 0.6, top: p.y, ['--dx' as string]: p.dx, ['--dy' as string]: p.dy, ['--rot' as string]: p.rot, animation: 'cel-pin-fly 1.6s ease-out 0.55s forwards' } as CSSProperties}>
-            <Pin size={PIN_SPACING * 1.2} />
-          </div>
-        ))}
-      </div>
-      <div className="absolute left-1/2 top-[30%]" style={{ animation: 'cel-ball-up 0.75s cubic-bezier(.3,.6,.4,1) forwards, cel-fade 1.4s 0.5s forwards' }}>
-        <Ball size={Math.min(70, VIEW_W / 6)} />
-      </div>
-    </>
-  )
-}
-
-function Split() {
-  return (
-    <>
-      <div className="absolute left-1/2 top-[24%] flex gap-[46vw] -translate-x-1/2">
-        <div style={{ animation: 'cel-split-l 1.8s ease-out 0.6s forwards' }}><Pin size={34} /></div>
-        <div style={{ animation: 'cel-split-r 1.8s ease-out 0.6s forwards' }}><Pin size={34} /></div>
-      </div>
-      <div className="absolute left-1/2 top-[30%]" style={{ animation: 'cel-ball-across 1.4s ease-in forwards' }}>
-        <Ball size={60} />
-      </div>
-    </>
-  )
-}
 
 function Confetti() {
   const bits = useMemo(() => Array.from({ length: 110 }, () => ({
@@ -222,7 +147,7 @@ function Lightning() {
 
 function Rain() {
   const drops = useMemo(() => Array.from({ length: 45 }, () => ({
-    left: rand(0, 96), e: pick(['🏓', '🎳', '🔥', '⭐', '💥', '🏆', '🎉']), size: rand(22, 40), delay: rand(0, 1.2), dur: rand(2, 3),
+    left: rand(0, 96), e: pick(['🏓', '🔥', '⭐', '💥', '🏆', '🎉']), size: rand(22, 40), delay: rand(0, 1.2), dur: rand(2, 3),
     sway: `${rand(-8, 8)}vw`, rot: `${rand(-360, 360)}deg`,
   })), [])
   return (
@@ -246,19 +171,6 @@ function Disco() {
   )
 }
 
-function Kickline() {
-  return (
-    <>
-      <div className="absolute inset-x-0 bottom-[14%] flex justify-center gap-[1.5vw]">
-        {Array.from({ length: 10 }, (_, i) => (
-          <div key={i} style={{ animation: `cel-hop 0.9s ease-in-out ${i * 0.08}s 3` }}><Pin size={PIN_SMALL} /></div>
-        ))}
-      </div>
-      <div className="absolute bottom-[6%] left-0" style={{ animation: 'cel-roll 2.6s linear 0.3s both' }}><Ball size={40} /></div>
-    </>
-  )
-}
-
 function Neon() {
   return (
     <div className="absolute inset-3 sm:inset-6 rounded-3xl border-4" style={{
@@ -268,15 +180,12 @@ function Neon() {
 }
 
 const VISUALS: Record<Variant, { el: () => ReactNode; enter: string; glow: string }> = {
-  strike: { el: () => <Strike />, enter: 'cel-zoom 0.6s 0.8s both', glow: '#f97316' },
-  split: { el: () => <Split />, enter: 'cel-bounce 0.7s 0.9s both', glow: '#a855f7' },
   confetti: { el: () => <Confetti />, enter: 'cel-zoom 0.6s both', glow: '#facc15' },
   fireworks: { el: () => <Fireworks />, enter: 'cel-bounce 0.7s 0.3s both', glow: '#3b82f6' },
   rocket: { el: () => <Rocket />, enter: 'cel-slam 0.6s 0.5s both', glow: '#22c55e' },
   lightning: { el: () => <Lightning />, enter: 'cel-zoom 0.35s both, cel-shake 0.4s 0.35s 2', glow: '#fde047' },
   rain: { el: () => <Rain />, enter: 'cel-slam 0.6s both', glow: '#f97316' },
   disco: { el: () => <Disco />, enter: 'cel-bounce 0.7s 0.6s both', glow: '#ec4899' },
-  kickline: { el: () => <Kickline />, enter: 'cel-zoom 0.6s both', glow: '#14b8a6' },
   neon: { el: () => <Neon />, enter: 'cel-flicker 1.2s both', glow: '#ec4899' },
 }
 
@@ -357,10 +266,17 @@ function CelebrationView({ c, variant, facts, onClose }: { c: MatchCelebration; 
           </div>
           <div className="mt-2 text-sm text-gray-300">{tagline}</div>
 
-          <div className="mt-4 text-lg font-bold text-white break-words">
-            <bdi>{c.winnerName}</bdi> <span className="text-gray-400 font-normal">beats</span> <bdi>{c.loserName}</bdi>
+          <div className="mt-5 grid grid-cols-[1fr_auto_1fr] items-start gap-3">
+            <div className="min-w-0">
+              <div className="text-lg font-bold text-white break-words"><bdi>{c.winnerName}</bdi></div>
+              <div className="text-xl font-display font-bold text-success">+{c.winnerDelta}</div>
+            </div>
+            <div className="text-3xl font-display font-bold text-white whitespace-nowrap">{c.winnerScore}–{c.loserScore}</div>
+            <div className="min-w-0">
+              <div className="text-lg font-bold text-gray-300 break-words"><bdi>{c.loserName}</bdi></div>
+              <div className="text-xl font-display font-bold text-error">{c.loserDelta > 0 ? '+' : ''}{c.loserDelta}</div>
+            </div>
           </div>
-          <div className="text-3xl font-display font-bold text-white">{c.winnerScore}–{c.loserScore}</div>
 
           <div className="mt-5 text-left">
             <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-gray-500">Stats</div>

@@ -101,13 +101,9 @@ export async function buildFacts(c: MatchCelebration): Promise<Fact[]> {
 
   const W = c.winnerName
   const L = c.loserName
-  const lost = Math.abs(c.loserDelta)
   // Each candidate carries an interest score; only the top few make it into the popup
   const scored: { score: number; fact: Fact }[] = []
   const add = (score: number, fact: Fact) => scored.push({ score, fact })
-
-  add(30 + c.winnerDelta, { who: W, text: `got +${c.winnerDelta} points!` })
-  add(20 + lost, { who: L, text: `lost ${lost} point${lost === 1 ? '' : 's'}` })
 
   const wNow = rankOf(after, c.winnerId)
   const wWas = rankOf(before, c.winnerId)
