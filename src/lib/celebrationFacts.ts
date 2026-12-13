@@ -12,6 +12,7 @@ export interface Fact {
 const ROAST_CHANCE = 0.45
 const ROAST_TTL_MS = 60_000
 const GAP_SHOWN = 40
+const TOP_FACTS = 5
 
 let roastCache: { at: number; list: Roast[] } | null = null
 
@@ -101,50 +102,66 @@ export async function buildFacts(c: MatchCelebration): Promise<Fact[]> {
   const W = c.winnerName
   const L = c.loserName
   const lost = Math.abs(c.loserDelta)
-  const must: Fact[] = [
-    { who: W, text: `got +${c.winnerDelta} points!` },
-    { who: L, text: `lost ${lost} point${lost === 1 ? '' : 's'}` },
-  ]
-  const extra: Fact[] = []
+  // Each candidate carries an interest score; only the top few make it into the popup
+  const scored: { score: number; fact: Fact }[] = []
+  const add = (score: number, fact: Fact) => scored.push({ score, fact })
+
+  add(30 + c.winnerDelta, { who: W, text: `got +${c.winnerDelta} points!` })
+  add(20 + lost, { who: L, text: `lost ${lost} point${lost === 1 ? '' : 's'}` })
 
   const wNow = rankOf(after, c.winnerId)
   const wWas = rankOf(before, c.winnerId)
   const lNow = rankOf(after, c.loserId)
   const lWas = rankOf(before, c.loserId)
+  const ranked = (e?: LeaderboardEntry) => !!e && e.rank > 0
 
-  if (wNow?.rank === 1 && wWas?.rank !== 1) must.push({ who: W, text: 'takes the top spot 👑' })
-  else if (wNow && wWas && wNow.rank > 0 && wWas.rank > 0 && wNow.rank < wWas.rank) must.push({ who: W, text: `climbs to #${wNow.rank} ⬆️` })
+  if (wNow?.rank === 1 && wWas?.rank !== 1) add(100, { who: W, text: 'takes the top spot 👑' })
+  else if (ranked(wNow) && ranked(wWas) && wNow!.rank < wWas!.rank) {
+    const jump = wWas!.rank - wNow!.rank
+    add(88 + jump * 2, { who: W, text: `climbs ${jump > 1 ? `${jump} places ` : ''}to #${wNow!.rank} ⬆️` })
+  } else if (ranked(wNow) && !ranked(wWas)) add(85, { who: W, text: `enters the table at #${wNow!.rank} 🎟️` })
 
-  if (lNow && lWas && lNow.rank > 0 && lWas.rank > 0 && lNow.rank > lWas.rank) extra.push({ who: L, text: `drops to #${lNow.rank} ⬇️` })
+  if (ranked(lNow) && ranked(lWas) && lNow!.rank > lWas!.rank) {
+    add(lWas!.rank === 1 ? 95 : 72, { who: L, text: lWas!.rank === 1 ? 'loses the top spot 😱' : `drops to #${lNow!.rank} ⬇️` })
+  }
 
-  if (wNow && wNow.rank > 1) {
-    const above = after.find(e => e.rank === wNow.rank - 1)
+  if (ranked(wNow) && wNow!.rank > 1) {
+    const above = after.find(e => e.rank === wNow!.rank - 1)
     const gap = above ? above.user.eloRating - c.winnerElo : null
     if (above && gap !== null && gap <= GAP_SHOWN) {
-      must.push(gap === 0
-        ? { who: W, text: `is level on points with #${above.rank}` }
-        : { who: W, text: `is ${gap} point${gap === 1 ? '' : 's'} away from #${above.rank}` })
+      add(gap <= 10 ? 82 : 55, gap === 0
+        ? { who: W, text: `is level on points with ${above.user.displayName} (#${above.rank})` }
+        : { who: W, text: `is ${gap} point${gap === 1 ? '' : 's'} away from #${above.rank} (${above.user.displayName})` })
+    }
+  }
+  if (ranked(lNow)) {
+    const below = after.find(e => e.rank === lNow!.rank + 1)
+    const lead = below ? lNow!.user.eloRating - below.user.eloRating : null
+    if (below && lead !== null && lead <= 10) {
+      add(62, { who: L, text: `is only ${lead} point${lead === 1 ? '' : 's'} ahead of ${below.user.displayName} now` })
     }
   }
 
+  if (c.upset && c.ratingGap >= 30) add(66 + Math.min(20, c.ratingGap / 10), { who: W, text: `beat someone ${c.ratingGap} points higher 😮` })
+
   if (wNow?.isProvisional) {
-    const played = wNow.wins + wNow.losses
-    const left = MIN_GAMES_FOR_RANKING - played
-    if (left > 0) extra.push({ who: W, text: `needs ${left} more game${left === 1 ? '' : 's'} to get a rank` })
+    const left = MIN_GAMES_FOR_RANKING - (wNow.wins + wNow.losses)
+    if (left > 0) add(45, { who: W, text: `needs ${left} more game${left === 1 ? '' : 's'} to get a rank` })
   }
 
-  if (c.brokenStreak >= 2) must.push({ who: L, text: `lost his ${c.brokenStreak}-win streak 💔` })
-  if (c.winStreak >= 2) extra.push({ who: W, text: `is on a ${c.winStreak}-win streak 🔥` })
+  if (c.brokenStreak >= 2) add(70 + c.brokenStreak, { who: L, text: `lost his ${c.brokenStreak}-win streak 💔` })
+  if (c.winStreak >= 3) add(58 + Math.min(30, c.winStreak * 2), { who: W, text: `has ${c.winStreak} wins in a row 🔥` })
 
   const losing = lossesInARow(seasonMatches, c.loserId)
-  if (losing >= 3) extra.push({ who: L, text: `has lost ${losing} in a row 😬` })
+  if (losing >= 3) add(52 + Math.min(20, losing * 2), { who: L, text: `has lost ${losing} in a row 😬` })
 
   const h2h = seasonMatches.filter(m =>
     (m.winnerId === c.winnerId && m.loserId === c.loserId) || (m.winnerId === c.loserId && m.loserId === c.winnerId))
   if (h2h.length >= 2) {
     const w = h2h.filter(m => m.winnerId === c.winnerId).length
     const l = h2h.length - w
-    extra.push(w === l
+    const lopsided = Math.abs(w - l) >= 5
+    add(w === l ? 48 : lopsided ? 50 : 40, w === l
       ? { text: `${W} and ${L} are level ${w}–${l} this season` }
       : w > l
         ? { who: W, text: `leads ${L} ${w}–${l} this season` }
@@ -152,15 +169,17 @@ export async function buildFacts(c: MatchCelebration): Promise<Fact[]> {
   }
 
   const seasonWins = seasonMatches.filter(m => m.winnerId === c.winnerId).length
-  if (seasonWins === 1) extra.push({ who: W, text: 'gets the first win of the season 🎉' })
+  if (seasonWins === 1) add(70, { who: W, text: 'gets the first win of the season 🎉' })
   else {
     const today = new Date()
     const winsToday = seasonMatches.filter(m => m.winnerId === c.winnerId && sameDay(m.createdAt, today)).length
-    if (winsToday >= 3) extra.push({ who: W, text: `has ${winsToday} wins today` })
+    if (winsToday >= 3) add(34 + winsToday, { who: W, text: `has ${winsToday} wins today` })
   }
 
-  const shuffled = extra.sort(() => Math.random() - 0.5)
-  const facts = [...must, ...shuffled].slice(0, 7)
+  const facts = scored
+    .sort((a, b) => b.score - a.score || Math.random() - 0.5)
+    .slice(0, TOP_FACTS)
+    .map(s => s.fact)
   if (roasts.length && Math.random() < ROAST_CHANCE) {
     facts.push({ who: L, text: pick(roasts).text, roast: true })
   }

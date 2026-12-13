@@ -22,19 +22,44 @@ function nextVariant(): Variant {
   return v
 }
 
-/** Bowling-alley headline for what just happened */
+const LAST_TITLE_KEY = 'pingpong:last-celebration-title'
+
+/** Headline words by kind of game; numbers and stats belong in the stats list */
+const TITLES = {
+  bagel: ['BAGEL! 🥯', 'FLAWLESS!', 'DONUT! 🍩', 'PERFECT GAME!', 'TOTAL ECLIPSE! 🌑'],
+  upset: ['GIANT SLAYER!', 'PLOT TWIST!', 'SHOCKER! 😱', 'DAVID BEATS GOLIATH!', 'NOBODY SAW THAT!'],
+  buster: ['PARTY POOPER! 🎈', 'NOT TODAY!', 'STREAK BUSTER!', 'BACK TO EARTH!'],
+  streak: ['UNSTOPPABLE!', 'BEAST MODE!', 'ON FIRE! 🔥', 'CAN’T STOP!', 'HEATING UP!', 'MACHINE! 🤖'],
+  clutch: ['ICE COLD! 🧊', 'NERVES OF STEEL!', 'PHOTO FINISH!', 'CLUTCH!', 'HEART ATTACK! 💓'],
+  crush: ['SMASH!', 'KABOOM! 💥', 'DEMOLISHED!', 'WRECKED!', 'OBLITERATED!', 'SPICY! 🌶️'],
+  normal: ['SMASH!', 'WHAM!', 'BOOM!', 'CHEF’S KISS! 👌', 'NICE ONE!', 'STRIKE! 🎳', 'POW!'],
+} as const
+
+const TAGLINES = {
+  bagel: ['Not a single point. Ouch.', 'Someone bring a tissue', 'That was a donation'],
+  upset: ['The underdog bites back', 'Rankings are just numbers', 'Did that really happen?'],
+  buster: ['The party is over', 'All good things come to an end', 'Somebody had to do it'],
+  streak: ['Somebody stop this person', 'Is anyone able to beat them?', 'The table is shaking'],
+  clutch: ['Won it when it mattered', 'Pure nerves', 'Too close to watch'],
+  crush: ['Someone call an ambulance 🚑', 'That was personal', 'No mercy today'],
+  normal: ['Job done', 'Another one in the bag', 'Clean work', 'Right in the pocket'],
+} as const
+
 function headlineFor(c: MatchCelebration): { title: string; tagline: string } {
   const margin = c.winnerScore - c.loserScore
-  const bagger: Record<number, string> = { 3: 'TURKEY! 🦃', 4: 'HAMBONE! 🍖', 5: 'FIVE-BAGGER!', 6: 'SIX-PACK!' }
-  if (c.loserScore === 0) return { title: 'PERFECT GAME!', tagline: `${c.winnerScore}–0. That's a 300 in bowling.` }
-  if (c.winStreak >= 3) return { title: bagger[c.winStreak] ?? `${c.winStreak}-BAGGER!`, tagline: `${c.winStreak} wins in a row` }
-  if (c.upset && c.ratingGap >= 50) return { title: 'GIANT SLAYER!', tagline: `Beat someone ${c.ratingGap} points higher` }
-  if (c.brokenStreak >= 3) return { title: 'STREAK BUSTER!', tagline: `${c.loserName}'s ${c.brokenStreak}-win streak is over` }
-  if (c.upset) return { title: 'UPSET!', tagline: 'The underdog takes it' }
-  if (c.loserScore >= 10) return { title: 'CLUTCH SPARE!', tagline: 'Won it in deuce' }
-  if (margin >= 7) return { title: 'STRIKE!', tagline: pick(['Knocked them all down', 'Clean sweep of the pins', 'Right in the pocket']) }
-  if (margin >= 4) return { title: pick(['STRIKE!', 'DOUBLE!']), tagline: pick(['Solid hit', 'Right in the pocket']) }
-  return { title: 'SPARE!', tagline: pick(['Got there in the end', 'Close one', 'Every pin counts']) }
+  const kind: keyof typeof TITLES =
+    c.loserScore === 0 ? 'bagel'
+    : c.upset && c.ratingGap >= 50 ? 'upset'
+    : c.brokenStreak >= 3 ? 'buster'
+    : c.winStreak >= 3 ? 'streak'
+    : c.loserScore >= 10 ? 'clutch'
+    : margin >= 7 ? 'crush'
+    : 'normal'
+  const last = localStorage.getItem(LAST_TITLE_KEY)
+  const options = TITLES[kind].filter(t => t !== last)
+  const title = pick(options.length ? options : TITLES[kind])
+  localStorage.setItem(LAST_TITLE_KEY, title)
+  return { title, tagline: pick(TAGLINES[kind]) }
 }
 
 const CSS = `
