@@ -12,8 +12,9 @@ import { classifyActivity } from '../hooks/useStats'
 import { validateMatch, applyScoreInput, type ScoreSide } from '../lib/validation'
 import { expectedScore } from '../lib/elo'
 import { luckyRate, simulateGame, type PredictedGame } from '../lib/prediction'
+import { celebrateMatches } from '../lib/api'
 import { ToastContainer, useToast, Button } from '../components/ui'
-import type { NewMatchInput, User } from '../types'
+import type { Match, NewMatchInput, User } from '../types'
 
 interface GameEntry {
   playerAScore: string
@@ -170,12 +171,14 @@ export default function NewMatch() {
     // Submit all games sequentially
     setSubmitting(true)
     let savedCount = 0
+    const saved: Match[] = []
     try {
       for (let i = 0; i < inputs.length; i++) {
         setSubmitProgress(`Saving game ${i + 1} of ${inputs.length}...`)
-        await createMatch(inputs[i])
+        saved.push(await createMatch(inputs[i], { celebrate: false }))
         savedCount++
       }
+      celebrateMatches(saved)
       await refreshPlayers()
       const gameWord = inputs.length === 1 ? 'game' : 'games'
       showToast(`${savedCount} ${gameWord} saved successfully!`, 'success')
@@ -184,6 +187,7 @@ export default function NewMatch() {
         navigate('/leaderboard')
       }, 1000)
     } catch (err) {
+      celebrateMatches(saved)
       showToast(
         `Saved ${savedCount} of ${inputs.length} games. ${err instanceof Error ? err.message : 'Failed to save remaining games.'}`,
         'error'

@@ -41,16 +41,23 @@ const TAGLINES = {
   normal: ['Job done', 'Another one in the bag', 'Clean work', 'Too easy'],
 } as const
 
-function headlineFor(c: MatchCelebration): { title: string; tagline: string } {
+type Kind = keyof typeof TITLES
+const KIND_ORDER: Kind[] = ['bagel', 'upset', 'buster', 'streak', 'clutch', 'crush', 'normal']
+
+function kindOf(c: MatchCelebration): Kind {
   const margin = c.winnerScore - c.loserScore
-  const kind: keyof typeof TITLES =
-    c.loserScore === 0 ? 'bagel'
+  return c.loserScore === 0 ? 'bagel'
     : c.upset && c.ratingGap >= 50 ? 'upset'
     : c.brokenStreak >= 3 ? 'buster'
     : c.winStreak >= 3 ? 'streak'
     : c.loserScore >= 10 ? 'clutch'
     : margin >= 7 ? 'crush'
     : 'normal'
+}
+
+/** Several games saved together get the headline of the most dramatic one */
+function headlineFor(games: MatchCelebration[]): { title: string; tagline: string } {
+  const kind = KIND_ORDER[Math.min(...games.map(g => KIND_ORDER.indexOf(kindOf(g))))]
   const last = localStorage.getItem(LAST_TITLE_KEY)
   const options = TITLES[kind].filter(t => t !== last)
   const title = pick(options.length ? options : TITLES[kind])
@@ -219,8 +226,53 @@ function StatsList({ facts }: { facts: Fact[] | null }) {
   )
 }
 
-function CelebrationView({ c, variant, facts, onClose }: { c: MatchCelebration; variant: Variant; facts: Fact[] | null; onClose: () => void }) {
-  const { title, tagline } = useMemo(() => headlineFor(c), [c])
+const signed = (n: number) => `${n > 0 ? '+' : ''}${n}`
+const deltaColor = (n: number) => (n >= 0 ? 'text-success' : 'text-error')
+
+function GameRow({ c, big }: { c: MatchCelebration; big: boolean }) {
+  return (
+    <div className={`grid grid-cols-[1fr_auto_1fr] items-start ${big ? 'gap-3' : 'gap-2 rounded-xl bg-white/[0.04] px-2 py-1.5'}`}>
+      <div className="min-w-0">
+        <div className={`${big ? 'text-lg' : 'text-sm'} font-bold text-white break-words`}><bdi>{c.winnerName}</bdi></div>
+        <div className={`${big ? 'text-xl' : 'text-sm'} font-display font-bold ${deltaColor(c.winnerDelta)}`}>{signed(c.winnerDelta)}</div>
+      </div>
+      <div className={`${big ? 'text-3xl' : 'text-xl self-center'} font-display font-bold text-white whitespace-nowrap`}>{c.winnerScore}–{c.loserScore}</div>
+      <div className="min-w-0">
+        <div className={`${big ? 'text-lg' : 'text-sm'} font-bold text-gray-300 break-words`}><bdi>{c.loserName}</bdi></div>
+        <div className={`${big ? 'text-xl' : 'text-sm'} font-display font-bold ${deltaColor(c.loserDelta)}`}>{signed(c.loserDelta)}</div>
+      </div>
+    </div>
+  )
+}
+
+/** Each player's points summed over all the games, for players with more than one */
+function NetPoints({ games }: { games: MatchCelebration[] }) {
+  const rows = useMemo(() => {
+    const byId = new Map<string, { name: string; net: number; played: number }>()
+    const add = (id: string, name: string, d: number) => {
+      const r = byId.get(id) ?? { name, net: 0, played: 0 }
+      byId.set(id, { name, net: r.net + d, played: r.played + 1 })
+    }
+    for (const g of games) {
+      add(g.winnerId, g.winnerName, g.winnerDelta)
+      add(g.loserId, g.loserName, g.loserDelta)
+    }
+    return [...byId.values()].filter(r => r.played > 1).sort((a, b) => b.net - a.net)
+  }, [games])
+  if (!rows.length) return null
+  return (
+    <div className="mt-3 flex flex-wrap justify-center gap-2">
+      {rows.map(r => (
+        <span key={r.name} className="rounded-full bg-white/[0.08] px-3 py-1 text-sm font-semibold text-gray-100">
+          <bdi>{r.name}</bdi> <span className={deltaColor(r.net)}>{signed(r.net)}</span>
+        </span>
+      ))}
+    </div>
+  )
+}
+
+function CelebrationView({ games, variant, facts, onClose }: { games: MatchCelebration[]; variant: Variant; facts: Fact[] | null; onClose: () => void }) {
+  const { title, tagline } = useMemo(() => headlineFor(games), [games])
   const reduced = useMemo(() => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false, [])
   const v = VISUALS[variant]
 
@@ -266,17 +318,17 @@ function CelebrationView({ c, variant, facts, onClose }: { c: MatchCelebration; 
           </div>
           <div className="mt-2 text-sm text-gray-300">{tagline}</div>
 
-          <div className="mt-5 grid grid-cols-[1fr_auto_1fr] items-start gap-3">
-            <div className="min-w-0">
-              <div className="text-lg font-bold text-white break-words"><bdi>{c.winnerName}</bdi></div>
-              <div className="text-xl font-display font-bold text-success">+{c.winnerDelta}</div>
-            </div>
-            <div className="text-3xl font-display font-bold text-white whitespace-nowrap">{c.winnerScore}–{c.loserScore}</div>
-            <div className="min-w-0">
-              <div className="text-lg font-bold text-gray-300 break-words"><bdi>{c.loserName}</bdi></div>
-              <div className="text-xl font-display font-bold text-error">{c.loserDelta > 0 ? '+' : ''}{c.loserDelta}</div>
-            </div>
-          </div>
+          {games.length === 1 ? (
+            <div className="mt-5"><GameRow c={games[0]} big /></div>
+          ) : (
+            <>
+              <div className="mt-5 mb-2 text-[11px] font-semibold uppercase tracking-wider text-gray-500 text-left">{games.length} games</div>
+              <div className="space-y-1.5">
+                {games.map(g => <GameRow key={g.matchId} c={g} big={false} />)}
+              </div>
+              <NetPoints games={games} />
+            </>
+          )}
 
           <div className="mt-5 text-left">
             <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-gray-500">Stats</div>
@@ -288,17 +340,17 @@ function CelebrationView({ c, variant, facts, onClose }: { c: MatchCelebration; 
   )
 }
 
-/** Full-screen bowling-alley style celebration after every saved game; a different animation each time */
+/** Full-screen celebration after saving games; one popup per save, a different animation each time */
 export function MatchCelebrationHost() {
-  const [queue, setQueue] = useState<{ id: number; c: MatchCelebration; variant: Variant; facts: Fact[] | null }[]>([])
+  const [queue, setQueue] = useState<{ id: number; games: MatchCelebration[]; variant: Variant; facts: Fact[] | null }[]>([])
 
   useEffect(() => {
     let nextId = 0
     const onSaved = (e: Event) => {
-      const c = (e as CustomEvent<MatchCelebration>).detail
+      const games = (e as CustomEvent<MatchCelebration[]>).detail
       const id = ++nextId
-      setQueue(q => [...q, { id, c, variant: nextVariant(), facts: null }])
-      buildFacts(c)
+      setQueue(q => [...q, { id, games, variant: nextVariant(), facts: null }])
+      buildFacts(games)
         .then(facts => setQueue(q => q.map(item => (item.id === id ? { ...item, facts } : item))))
         .catch(() => {})
     }
@@ -318,7 +370,7 @@ export function MatchCelebrationHost() {
   return (
     <>
       <style>{CSS}</style>
-      <CelebrationView key={current.id} c={current.c} variant={current.variant} facts={current.facts} onClose={close} />
+      <CelebrationView key={current.id} games={current.games} variant={current.variant} facts={current.facts} onClose={close} />
     </>
   )
 }

@@ -93,24 +93,28 @@ export async function createMatch(data: {
     throw new Error(error.error || 'Failed to create match')
   }
   const match = await res.json()
-  if (celebrate && match?.celebration) {
-    window.dispatchEvent(new CustomEvent<MatchCelebration>(MATCH_SAVED_EVENT, {
-      detail: {
-        ...match.celebration,
-        match,
-        matchId: match.id,
-        seasonNumber: match.seasonNumber,
-        winnerId: match.winnerId,
-        loserId: match.loserId,
-        winnerDelta: match.winnerEloDelta,
-        loserDelta: match.loserEloDelta,
-      },
-    }))
-  }
+  if (celebrate) celebrateMatches([match])
   return match
 }
 
 export const MATCH_SAVED_EVENT = 'pingpong:match-saved'
+
+/** Shows one celebration covering every match passed in (matches as returned by createMatch) */
+export function celebrateMatches(matches: object[]) {
+  const games: MatchCelebration[] = (matches as Record<string, any>[])
+    .filter(match => match?.celebration)
+    .map(match => ({
+      ...match.celebration,
+      match,
+      matchId: match.id,
+      seasonNumber: match.seasonNumber,
+      winnerId: match.winnerId,
+      loserId: match.loserId,
+      winnerDelta: match.winnerEloDelta,
+      loserDelta: match.loserEloDelta,
+    }))
+  if (games.length) window.dispatchEvent(new CustomEvent<MatchCelebration[]>(MATCH_SAVED_EVENT, { detail: games }))
+}
 
 export interface MatchCelebration {
   /** The saved match as returned by the server (createdAt is an ISO string) */
