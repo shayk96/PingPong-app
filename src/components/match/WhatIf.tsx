@@ -86,7 +86,10 @@ export function WhatIf({ playerA, playerB, focus }: { playerA: User; playerB: Us
   }, [focus])
 
   const all = useMemo(() => (data ? Array.from({ length: STEPS }, (_, i) => outcomeAt(i, data)) : []), [data])
-  const maxAbs = useMemo(() => Math.max(1, ...all.map(o => Math.abs(o.aDelta))), [all])
+  const [minAbs, maxAbs] = useMemo(() => {
+    const sizes = all.map(o => Math.abs(o.aDelta))
+    return sizes.length ? [Math.min(...sizes), Math.max(...sizes)] : [0, 1]
+  }, [all])
 
   if (!open) {
     return (
@@ -132,7 +135,7 @@ export function WhatIf({ playerA, playerB, focus }: { playerA: User; playerB: Us
           {/* Swing chart: each bar is one result, height = what it does to the left player */}
           <div className="mt-3 flex items-center gap-[2px] h-16" role="listbox" aria-label="Pick a score">
             {all.map((x, i) => {
-              const h = Math.max(6, (Math.abs(x.aDelta) / maxAbs) * 50)
+              const h = 20 + (maxAbs === minAbs ? 1 : (Math.abs(x.aDelta) - minAbs) / (maxAbs - minAbs)) * 80
               const selected = i === step
               return (
                 <button
