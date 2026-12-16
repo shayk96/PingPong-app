@@ -760,6 +760,27 @@ app.get('/api/matches', async (req, res) => {
   }
 })
 
+// Points each player would get for every possible 11-point result between two players, right now; nothing is saved
+app.get('/api/matches/what-if', async (req, res) => {
+  const { a, b } = req.query
+  if (!a || !b || a === b) return res.status(400).json({ error: 'Pick two different players' })
+  try {
+    const [playerA, playerB] = await Promise.all([User.findOne({ id: a }), User.findOne({ id: b })])
+    if (!playerA || !playerB) return res.status(400).json({ error: 'Invalid player selection' })
+    const liveSeason = await Season.findOne({ isActive: true })
+    const seasonNumber = liveSeason?.seasonNumber || 1
+    const now = new Date()
+    const outcomes = async (winner, loser) => {
+      const ctx = await liveEloContext(seasonNumber, winner, loser, now, null)
+      return Array.from({ length: 10 }, (_, loserScore) => ({ loserScore, ...computeEloDeltas(winner, loser, 11, loserScore, ctx) }))
+    }
+    const [aWins, bWins] = await Promise.all([outcomes(playerA, playerB), outcomes(playerB, playerA)])
+    res.json({ seasonNumber, aWins, bWins })
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to compute what-if' })
+  }
+})
+
 // Create a new match
 app.post('/api/matches', async (req, res) => {
   const { playerAId, playerBId, playerAScore, playerBScore, matchType, playerALuckyPoints, playerBLuckyPoints } = req.body

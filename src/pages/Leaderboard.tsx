@@ -194,7 +194,8 @@ export default function Leaderboard() {
     return oldest.createdAt
   }, [matches, currentSeason])
 
-  const [luckySeason, setLuckySeason] = useState<SeasonFilterValue>('all')
+  const [luckySeasonPick, setLuckySeason] = useState<SeasonFilterValue | null>(null)
+  const luckySeason: SeasonFilterValue = luckySeasonPick ?? currentSeason?.seasonNumber ?? 'all'
   const seasonNumbers = useMemo(
     () => knownSeasonNumbers(currentSeason ? [currentSeason, ...pastSeasons] : pastSeasons, matches),
     [currentSeason, pastSeasons, matches],

@@ -217,9 +217,19 @@ function StatsList({ facts }: { facts: Fact[] | null }) {
           }`}
           style={{ animation: `cel-rise 0.35s ${0.08 * i}s both`, unicodeBidi: 'plaintext' }}
         >
-          {fact.roast && <span className="mr-1">🔥</span>}
-          {fact.who && <><bdi className={`font-semibold ${fact.roast ? 'text-red-300' : 'text-accent'}`}>{fact.who}</bdi>{fact.roast ? ': ' : ' '}</>}
-          <bdi>{fact.text}</bdi>
+          {fact.roast ? (
+            <>
+              <div className="text-xs text-red-300/90 mb-0.5">
+                🗣️ <bdi className="font-semibold text-red-200">{fact.who}</bdi> to <bdi className="font-semibold text-red-200">{fact.to}</bdi>:
+              </div>
+              <div className="text-base"><bdi>{fact.text}</bdi> 🔥</div>
+            </>
+          ) : (
+            <>
+              {fact.who && <><bdi className="font-semibold text-accent">{fact.who}</bdi>{' '}</>}
+              <bdi>{fact.text}</bdi>
+            </>
+          )}
         </li>
       ))}
     </ul>

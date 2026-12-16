@@ -170,6 +170,19 @@ export async function deleteRoast(id: string): Promise<void> {
   if (!res.ok) throw new Error('Failed to delete')
 }
 
+export interface WhatIfOutcome {
+  loserScore: number
+  winnerDelta: number
+  loserDelta: number
+}
+
+/** Points for every 11-x result between two players, in both directions; nothing is saved */
+export async function fetchWhatIf(playerAId: string, playerBId: string): Promise<{ aWins: WhatIfOutcome[]; bWins: WhatIfOutcome[] }> {
+  const res = await fetch(`${API_URL}/matches/what-if?a=${encodeURIComponent(playerAId)}&b=${encodeURIComponent(playerBId)}`)
+  if (!res.ok) throw new Error('What-if unavailable')
+  return res.json()
+}
+
 export async function fetchNvda(): Promise<StockSeries> {
   const res = await fetch(`${API_URL}/stock/nvda`)
   if (!res.ok) throw new Error('Stock price unavailable')

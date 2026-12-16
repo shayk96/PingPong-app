@@ -13,6 +13,7 @@ import { validateMatch, applyScoreInput, type ScoreSide } from '../lib/validatio
 import { expectedScore } from '../lib/elo'
 import { luckyRate, simulateGame, type PredictedGame } from '../lib/prediction'
 import { celebrateMatches } from '../lib/api'
+import { WhatIf } from '../components/match/WhatIf'
 import { ToastContainer, useToast, Button } from '../components/ui'
 import type { Match, NewMatchInput, User } from '../types'
 
@@ -471,6 +472,7 @@ export default function NewMatch() {
                     🔮 Predict score
                   </button>
                 )}
+                <WhatIf playerA={playerA} playerB={playerB} focus={prediction} />
               </div>
             </div>
           )}

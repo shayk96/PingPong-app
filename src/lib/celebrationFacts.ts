@@ -5,6 +5,8 @@ import type { LeaderboardEntry, Match, User } from '../types'
 export interface Fact {
   /** Shown before the text and kept out of right-to-left reordering */
   who?: string
+  /** For a burn: who it is said to (`who` is the one saying it) */
+  to?: string
   text: string
   roast?: boolean
 }
@@ -216,7 +218,14 @@ export async function buildFacts(games: MatchCelebration[]): Promise<Fact[]> {
     .slice(0, TOP_FACTS)
     .map(s => s.fact)
   if (roasts.length && Math.random() < ROAST_CHANCE) {
-    facts.push({ who: games[games.length - 1].loserName, text: pick(roasts).text, roast: true })
+    const lastPlayed = games[games.length - 1]
+    const winnerSays = Math.random() < 0.5
+    facts.push({
+      who: winnerSays ? lastPlayed.winnerName : lastPlayed.loserName,
+      to: winnerSays ? lastPlayed.loserName : lastPlayed.winnerName,
+      text: pick(roasts).text,
+      roast: true,
+    })
   }
   return facts
 }
