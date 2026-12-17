@@ -16,6 +16,10 @@ function loadReacted(matchId: string): Set<string> {
   }
 }
 
+const RTL_CHAR = /[\u0590-\u05FF\u0600-\u06FF]/
+/** A comment reads from the side its name is written in ("יובל: …" starts on the right) */
+const commentDir = (c: MatchComment): 'rtl' | 'ltr' => (RTL_CHAR.test(c.author || c.text) ? 'rtl' : 'ltr')
+
 function timeAgo(iso: string): string {
   const mins = Math.floor((Date.now() - new Date(iso).getTime()) / 60000)
   if (mins < 1) return 'now'
@@ -143,11 +147,16 @@ export function MatchSocial({ match }: { match: Match }) {
       </div>
 
       {!open && comments.length > 0 && (
-        <button type="button" onClick={() => setOpen(true)} className="mt-1.5 w-full flex items-baseline gap-1.5 text-xs text-gray-400 min-w-0">
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          dir={commentDir(comments[comments.length - 1])}
+          className="mt-1.5 w-full flex items-baseline gap-1 text-xs text-gray-400 min-w-0"
+        >
           {comments[comments.length - 1].author && (
-            <span className="shrink-0 font-semibold text-gray-300 max-w-[40%] truncate" dir="auto">{comments[comments.length - 1].author}</span>
+            <span className="shrink-0 font-semibold text-gray-300 max-w-[40%] truncate">{comments[comments.length - 1].author}:</span>
           )}
-          <span className="min-w-0 flex-1 truncate text-start" dir="auto">{comments[comments.length - 1].text}</span>
+          <span className="min-w-0 flex-1 truncate text-start"><bdi>{comments[comments.length - 1].text}</bdi></span>
         </button>
       )}
 
@@ -155,9 +164,9 @@ export function MatchSocial({ match }: { match: Match }) {
         <div className="mt-2 space-y-1.5">
           {comments.map(c => (
             <div key={c.id} className="group flex items-start gap-2 rounded-lg bg-background/60 px-2.5 py-1.5">
-              <div className="min-w-0 flex-1">
-                {c.author && <div className="text-xs font-semibold text-accent break-words text-start" dir="auto">{c.author}</div>}
-                <div className="text-sm text-gray-200 break-words text-start" dir="auto">{c.text}</div>
+              <div className="min-w-0 flex-1 flex items-baseline gap-1 text-sm" dir={commentDir(c)}>
+                {c.author && <span className="shrink-0 max-w-[40%] font-semibold text-accent break-words">{c.author}:</span>}
+                <span className="min-w-0 flex-1 text-gray-200 break-words text-start"><bdi>{c.text}</bdi></span>
               </div>
               <span className="shrink-0 text-[10px] text-gray-500 mt-0.5">{timeAgo(c.createdAt)}</span>
               <button type="button" onClick={() => remove(c)} className="shrink-0 text-xs text-gray-600 hover:text-error" aria-label="Delete comment">✕</button>
