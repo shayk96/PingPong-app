@@ -2,6 +2,8 @@
  * API client for communicating with the backend server
  */
 
+import type { MatchComment } from '../types'
+
 // In production, use relative URL (same origin), in development use localhost
 const API_URL = import.meta.env.VITE_API_URL || 
   (import.meta.env.PROD ? '/api' : 'http://localhost:3001/api')
@@ -168,6 +170,32 @@ export async function addRoast(text: string): Promise<Roast> {
 export async function deleteRoast(id: string): Promise<void> {
   const res = await fetch(`${API_URL}/roasts/${id}`, { method: 'DELETE' })
   if (!res.ok) throw new Error('Failed to delete')
+}
+
+export async function reactToMatch(matchId: string, emoji: string, delta: 1 | -1): Promise<Record<string, number>> {
+  const res = await fetch(`${API_URL}/matches/${matchId}/reactions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ emoji, delta }),
+  })
+  if (!res.ok) throw new Error('Failed to react')
+  return (await res.json()).reactions
+}
+
+export async function addMatchComment(matchId: string, text: string, author: string): Promise<MatchComment[]> {
+  const res = await fetch(`${API_URL}/matches/${matchId}/comments`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text, author }),
+  })
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Failed to add comment')
+  return (await res.json()).comments
+}
+
+export async function deleteMatchComment(matchId: string, commentId: string): Promise<MatchComment[]> {
+  const res = await fetch(`${API_URL}/matches/${matchId}/comments/${commentId}`, { method: 'DELETE' })
+  if (!res.ok) throw new Error('Failed to delete comment')
+  return (await res.json()).comments
 }
 
 export interface WhatIfOutcome {

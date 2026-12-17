@@ -116,7 +116,15 @@ const matchSchema = new mongoose.Schema({
   createdAt: { type: Date, default: Date.now },
   seasonNumber: { type: Number, default: 1 },
   playerALuckyPoints: { type: Number, default: 0 },
-  playerBLuckyPoints: { type: Number, default: 0 }
+  playerBLuckyPoints: { type: Number, default: 0 },
+  reactions: { type: mongoose.Schema.Types.Mixed, default: {} }, // emoji -> count
+  comments: [{
+    _id: false,
+    id: String,
+    author: String,
+    text: String,
+    createdAt: { type: Date, default: Date.now },
+  }],
 })
 
 // ELO History schema - tracks rating changes over time
@@ -778,6 +786,63 @@ app.get('/api/matches/what-if', async (req, res) => {
     res.json({ seasonNumber, aWins, bWins })
   } catch (err) {
     res.status(500).json({ error: 'Failed to compute what-if' })
+  }
+})
+
+// Keep in step with REACTIONS in src/components/match/MatchSocial.tsx
+const MATCH_REACTIONS = ['🔥', '😂', '😮', '👏', '💀', '🏓', '😭', '👑']
+const MAX_COMMENT_LENGTH = 140
+const MAX_AUTHOR_LENGTH = 20
+const MAX_COMMENTS = 50
+
+app.post('/api/matches/:id/reactions', async (req, res) => {
+  const { emoji, delta } = req.body
+  if (!MATCH_REACTIONS.includes(emoji) || (delta !== 1 && delta !== -1)) {
+    return res.status(400).json({ error: 'Unknown reaction' })
+  }
+  try {
+    const key = `reactions.${emoji}`
+    const match = await Match.findOneAndUpdate({ id: req.params.id }, { $inc: { [key]: delta } }, { new: true }).lean()
+    if (!match) return res.status(404).json({ error: 'Match not found' })
+    if ((match.reactions?.[emoji] ?? 0) <= 0) {
+      await Match.updateOne({ id: req.params.id }, { $unset: { [key]: '' } })
+      delete match.reactions[emoji]
+    }
+    res.json({ reactions: match.reactions || {} })
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to react' })
+  }
+})
+
+app.post('/api/matches/:id/comments', async (req, res) => {
+  const text = String(req.body.text || '').replace(/\s+/g, ' ').trim().slice(0, MAX_COMMENT_LENGTH)
+  const author = String(req.body.author || '').replace(/\s+/g, ' ').trim().slice(0, MAX_AUTHOR_LENGTH)
+  if (!text) return res.status(400).json({ error: 'Write something first' })
+  try {
+    const comment = { id: generateId(), author, text, createdAt: new Date() }
+    const match = await Match.findOneAndUpdate(
+      { id: req.params.id },
+      { $push: { comments: { $each: [comment], $slice: -MAX_COMMENTS } } },
+      { new: true },
+    ).lean()
+    if (!match) return res.status(404).json({ error: 'Match not found' })
+    res.status(201).json({ comments: match.comments })
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to add comment' })
+  }
+})
+
+app.delete('/api/matches/:id/comments/:commentId', async (req, res) => {
+  try {
+    const match = await Match.findOneAndUpdate(
+      { id: req.params.id },
+      { $pull: { comments: { id: req.params.commentId } } },
+      { new: true },
+    ).lean()
+    if (!match) return res.status(404).json({ error: 'Match not found' })
+    res.json({ comments: match.comments })
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to delete comment' })
   }
 })
 

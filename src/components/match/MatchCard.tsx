@@ -5,6 +5,7 @@
 
 import { formatEloDelta } from '../../lib/elo'
 import type { Match, User } from '../../types'
+import { MatchSocial } from './MatchSocial'
 
 interface MatchCardProps {
   match: Match
@@ -144,6 +145,8 @@ export function MatchCard({
           <span className="ml-1 text-gray-500">lucky</span>
         </div>
       )}
+
+      <MatchSocial match={match} />
     </div>
   )
 }

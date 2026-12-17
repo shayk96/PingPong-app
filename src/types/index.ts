@@ -62,6 +62,16 @@ export interface Match {
   seasonNumber?: number
   playerALuckyPoints: number
   playerBLuckyPoints: number
+  /** emoji -> how many people reacted with it */
+  reactions?: Record<string, number>
+  comments?: MatchComment[]
+}
+
+export interface MatchComment {
+  id: string
+  author: string
+  text: string
+  createdAt: string
 }
 
 // For creating a new match (without computed fields)
