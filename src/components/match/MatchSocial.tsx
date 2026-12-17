@@ -3,7 +3,7 @@ import { addMatchComment, deleteMatchComment, reactToMatch } from '../../lib/api
 import type { Match, MatchComment } from '../../types'
 
 // Keep in step with MATCH_REACTIONS in server/index.js
-const REACTIONS = ['🔥', '😂', '😮', '👏', '💀', '🏓', '😭', '👑']
+const REACTIONS = ['❤️', '🔥', '😂', '🤣', '😮', '🤯', '👏', '💪', '🙏', '😍', '😭', '😡', '🥶', '💀', '🤡', '🐐', '👑', '🏓', '🥯', '👀']
 const MAX_COMMENT_LENGTH = 140
 const NAME_KEY = 'pingpong:comment-name'
 const reactedKey = (matchId: string) => `pingpong:reacted:${matchId}`
@@ -119,7 +119,7 @@ export function MatchSocial({ match }: { match: Match }) {
           🙂+
         </button>
         {picker && (
-          <div className="absolute z-20 bottom-full mb-1.5 left-0 max-w-full flex flex-wrap gap-0.5 p-1.5 rounded-2xl bg-background border border-background-lighter shadow-xl">
+          <div className="absolute z-20 bottom-full mb-1.5 left-0 right-0 flex flex-wrap justify-center gap-0.5 p-1.5 rounded-2xl bg-background border border-background-lighter shadow-xl">
             {REACTIONS.map(e => (
               <button
                 key={e}
@@ -143,9 +143,11 @@ export function MatchSocial({ match }: { match: Match }) {
       </div>
 
       {!open && comments.length > 0 && (
-        <button type="button" onClick={() => setOpen(true)} className="mt-1.5 w-full text-left text-xs text-gray-400 truncate" dir="auto">
-          {comments[comments.length - 1].author && <bdi className="font-semibold text-gray-300">{comments[comments.length - 1].author}: </bdi>}
-          <bdi>{comments[comments.length - 1].text}</bdi>
+        <button type="button" onClick={() => setOpen(true)} className="mt-1.5 w-full flex items-baseline gap-1.5 text-xs text-gray-400 min-w-0">
+          {comments[comments.length - 1].author && (
+            <span className="shrink-0 font-semibold text-gray-300 max-w-[40%] truncate" dir="auto">{comments[comments.length - 1].author}</span>
+          )}
+          <span className="min-w-0 flex-1 truncate text-start" dir="auto">{comments[comments.length - 1].text}</span>
         </button>
       )}
 
@@ -153,9 +155,9 @@ export function MatchSocial({ match }: { match: Match }) {
         <div className="mt-2 space-y-1.5">
           {comments.map(c => (
             <div key={c.id} className="group flex items-start gap-2 rounded-lg bg-background/60 px-2.5 py-1.5">
-              <div className="min-w-0 flex-1 text-sm text-gray-200 break-words text-start" dir="auto" style={{ unicodeBidi: 'plaintext' }}>
-                {c.author && <bdi className="font-semibold text-accent">{c.author} </bdi>}
-                <bdi>{c.text}</bdi>
+              <div className="min-w-0 flex-1">
+                {c.author && <div className="text-xs font-semibold text-accent break-words text-start" dir="auto">{c.author}</div>}
+                <div className="text-sm text-gray-200 break-words text-start" dir="auto">{c.text}</div>
               </div>
               <span className="shrink-0 text-[10px] text-gray-500 mt-0.5">{timeAgo(c.createdAt)}</span>
               <button type="button" onClick={() => remove(c)} className="shrink-0 text-xs text-gray-600 hover:text-error" aria-label="Delete comment">✕</button>

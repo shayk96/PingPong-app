@@ -790,7 +790,7 @@ app.get('/api/matches/what-if', async (req, res) => {
 })
 
 // Keep in step with REACTIONS in src/components/match/MatchSocial.tsx
-const MATCH_REACTIONS = ['🔥', '😂', '😮', '👏', '💀', '🏓', '😭', '👑']
+const MATCH_REACTIONS = ['❤️', '🔥', '😂', '🤣', '😮', '🤯', '👏', '💪', '🙏', '😍', '😭', '😡', '🥶', '💀', '🤡', '🐐', '👑', '🏓', '🥯', '👀']
 const MAX_COMMENT_LENGTH = 140
 const MAX_AUTHOR_LENGTH = 20
 const MAX_COMMENTS = 50
