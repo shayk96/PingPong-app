@@ -195,14 +195,21 @@ export default function AllMatches() {
                         </div>
 
                         {/* Score */}
-                        <div className="flex items-center gap-1.5 px-3 flex-shrink-0">
-                          <span className={`text-xl font-display font-bold ${isPlayerAWinner ? 'text-white' : 'text-gray-500'}`}>
-                            {match.playerAScore}
-                          </span>
-                          <span className="text-gray-600 text-sm">–</span>
-                          <span className={`text-xl font-display font-bold ${!isPlayerAWinner ? 'text-white' : 'text-gray-500'}`}>
-                            {match.playerBScore}
-                          </span>
+                        <div className="flex flex-col items-center px-3 flex-shrink-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className={`text-xl font-display font-bold ${isPlayerAWinner ? 'text-white' : 'text-gray-500'}`}>
+                              {match.playerAScore}
+                            </span>
+                            <span className="text-gray-600 text-sm">–</span>
+                            <span className={`text-xl font-display font-bold ${!isPlayerAWinner ? 'text-white' : 'text-gray-500'}`}>
+                              {match.playerBScore}
+                            </span>
+                          </div>
+                          {((match.playerALuckyPoints ?? 0) > 0 || (match.playerBLuckyPoints ?? 0) > 0) && (
+                            <div className="text-[11px] text-yellow-400/90 whitespace-nowrap" title="Lucky points">
+                              🍀 {match.playerALuckyPoints ?? 0} : {match.playerBLuckyPoints ?? 0}
+                            </div>
+                          )}
                         </div>
 
                         {/* Player B */}
