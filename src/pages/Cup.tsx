@@ -13,6 +13,7 @@ import {
   saveCupResult,
   removeCupResult,
   setCupOrder,
+  enableCupPlacement,
   type Cup as CupData,
 } from '../lib/api'
 import {
@@ -346,7 +347,21 @@ function CupRunner({
 }) {
   const bracket = useMemo(() => buildBracket(cup.slots, cup.results, cup.placementMatches), [cup])
   const [scoring, setScoring] = useState<CupMatchView | null>(null)
-  const [confirm, setConfirm] = useState<'cancel' | 'undo' | null>(null)
+  const [confirm, setConfirm] = useState<'cancel' | 'undo' | 'placement' | null>(null)
+  const addPlacement = async () => {
+    unlockCupSound()
+    setBusy(true)
+    try {
+      onCupChange(await enableCupPlacement(cup.id))
+      playCupSound('draw')
+      showToast('Consolation games added — losers keep playing for their places', 'success')
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to add placement games', 'error')
+    } finally {
+      setBusy(false)
+      setConfirm(null)
+    }
+  }
   const [busy, setBusy] = useState(false)
 
   const name = (id: CupSlot) => (id ? playersById.get(id)?.displayName ?? '?' : '')
@@ -483,6 +498,16 @@ function CupRunner({
         {!running && (
           <p className="text-xs text-gray-400 mt-3">The cup is paused — press Continue to keep playing where you left off.</p>
         )}
+        {!cup.placementMatches && (
+          <button
+            type="button"
+            onClick={() => setConfirm('placement')}
+            disabled={busy}
+            className="mt-3 w-full py-2 rounded-lg bg-accent/10 text-accent text-xs font-semibold hover:bg-accent/20 transition-colors disabled:opacity-50"
+          >
+            🛟 Add consolation games (play for 3–4, 5–6, 7–8… places)
+          </button>
+        )}
       </div>
 
       {running && upNext.length > 0 && (
@@ -559,6 +584,15 @@ function CupRunner({
         />
       )}
 
+      <ConfirmModal
+        isOpen={confirm === 'placement'}
+        onClose={() => setConfirm(null)}
+        onConfirm={addPlacement}
+        title="Add consolation games?"
+        message="Players who lose keep playing for their final place. The main bracket and every game already played stay exactly as they are. This can't be turned off again for this cup."
+        confirmText="Add them"
+        loading={busy}
+      />
       <ConfirmModal
         isOpen={confirm === 'cancel'}
         onClose={() => setConfirm(null)}

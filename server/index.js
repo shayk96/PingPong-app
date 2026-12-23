@@ -1531,6 +1531,22 @@ app.patch('/api/cups/:id', async (req, res) => {
 })
 
 // Record a bracket result; refuses if the slot was already scored (e.g. from another device)
+// Turn placement (consolation) games on for a running cup; the main bracket and its results are untouched
+app.put('/api/cups/:id/placement', async (req, res) => {
+  if (req.body?.placementMatches !== true) return res.status(400).json({ error: 'Placement games can only be turned on' })
+  try {
+    const cup = await Cup.findOneAndUpdate(
+      { id: req.params.id, status: { $in: ['active', 'paused'] } },
+      { $set: { placementMatches: true, updatedAt: new Date() } },
+      { new: true }
+    )
+    if (!cup) return res.status(404).json({ error: 'Cup not found or already closed' })
+    res.json(cupJson(cup))
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to update cup' })
+  }
+})
+
 // Change which games are played first; the bracket and results are untouched
 app.put('/api/cups/:id/order', async (req, res) => {
   const { order } = req.body

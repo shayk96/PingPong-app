@@ -424,6 +424,10 @@ export function saveCupResult(cupId: string, key: string, result: Omit<CupResult
   return cupRequest(`/${cupId}/results`, { method: 'POST', body: JSON.stringify({ key, ...result }) }, 'Failed to save cup result')
 }
 
+export function enableCupPlacement(cupId: string) {
+  return cupRequest(`/${cupId}/placement`, { method: 'PUT', body: JSON.stringify({ placementMatches: true }) }, 'Failed to add placement games')
+}
+
 export function setCupOrder(cupId: string, order: string[]) {
   return cupRequest(`/${cupId}/order`, { method: 'PUT', body: JSON.stringify({ order }) }, 'Failed to reorder games')
 }
