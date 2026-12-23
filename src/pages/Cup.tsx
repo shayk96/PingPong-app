@@ -20,11 +20,13 @@ import {
   roundLabel,
   ordinal,
   isVisible,
+  playOrder,
   type CupBracket,
   type CupMatchView,
   type CupSection,
   type CupSlot,
 } from '../lib/cup'
+import { isCupMuted, playCupSound, setCupMuted, unlockCupSound } from '../lib/cupSounds'
 import { Button, Modal, ConfirmModal, ToastContainer, useToast } from '../components/ui'
 import type { User, NewMatchInput } from '../types'
 
@@ -202,6 +204,7 @@ function CupSetup({
 
   const handleStart = async () => {
     if (!draw) return
+    unlockCupSound()
     setSaving(true)
     try {
       const cup = await createCup({
@@ -211,6 +214,7 @@ function CupSetup({
         placementMatches,
       })
       onCreated(cup)
+      playCupSound('start')
       showToast('Cup started!', 'success')
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to start cup', 'error')
@@ -345,13 +349,25 @@ function CupRunner({
 
   const name = (id: CupSlot) => (id ? playersById.get(id)?.displayName ?? '?' : '')
   const running = cup.status === 'active'
-  const upNext = bracket.sections.flatMap(s => s.rounds.flat()).filter(m => m.ready)
+  const upNext = playOrder(cup.id, bracket.sections.flatMap(s => s.rounds.flat()).filter(m => m.ready))
+  const [muted, setMuted] = useState(isCupMuted)
+  const toggleMute = () => {
+    setCupMuted(!muted)
+    setMuted(!muted)
+    if (muted) playCupSound('tap')
+  }
+  const pick = (m: CupMatchView) => {
+    playCupSound('tap')
+    setScoring(m)
+  }
   const lastResult = Object.entries(cup.results).sort((a, b) => b[1].at.localeCompare(a[1].at))[0]
 
   const changeStatus = async (status: CupData['status']) => {
+    unlockCupSound()
     setBusy(true)
     try {
       onCupChange(await setCupStatus(cup.id, status))
+      playCupSound(status === 'paused' ? 'pause' : status === 'active' ? 'resume' : 'cancel')
       if (status === 'cancelled') await reload()
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to update cup', 'error')
@@ -382,9 +398,14 @@ function CupRunner({
     const next = buildBracket(updated.slots, updated.results, updated.placementMatches)
     if (next.finished) {
       updated = await setCupStatus(cup.id, 'completed')
+      playCupSound('champion')
       showToast(`🏆 ${name(next.places.get(1))} wins the cup!`, 'success')
     } else {
-      showToast('Result saved', 'success')
+      const loserId = aWon ? input.playerBId : input.playerAId
+      const stillPlaying = next.sections.flatMap(s => s.rounds.flat())
+        .some(x => !x.result && !x.bye && (x.a === loserId || x.b === loserId))
+      playCupSound(stillPlaying ? 'score' : 'knockout')
+      showToast(stillPlaying ? 'Result saved' : `${name(loserId)} is out 💀`, 'success')
     }
     onCupChange(updated)
     setScoring(null)
@@ -393,10 +414,12 @@ function CupRunner({
   const handleUndo = async () => {
     if (!lastResult) return
     const [key, result] = lastResult
+    unlockCupSound()
     setBusy(true)
     try {
       await deleteMatch(result.matchId)
       onCupChange(await removeCupResult(cup.id, key))
+      playCupSound('undo')
       refreshPlayers()
       showToast('Last cup game undone', 'success')
     } catch (err) {
@@ -418,6 +441,15 @@ function CupRunner({
             </div>
           </div>
           <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={toggleMute}
+              className="px-2 rounded-lg border border-background-lighter text-lg hover:bg-background-lighter transition-colors"
+              aria-label={muted ? 'Turn sound on' : 'Mute sound'}
+              title={muted ? 'Turn sound on' : 'Mute sound'}
+            >
+              {muted ? '🔇' : '🔊'}
+            </button>
             {running ? (
               <Button size="sm" variant="secondary" loading={busy} onClick={() => changeStatus('paused')}>⏸ Pause</Button>
             ) : (
@@ -438,7 +470,7 @@ function CupRunner({
             {upNext.map(m => (
               <button
                 key={m.key}
-                onClick={() => setScoring(m)}
+                onClick={() => pick(m)}
                 className="w-full flex items-center justify-between bg-background-light rounded-xl px-4 py-3 border border-accent/40 hover:border-accent transition-colors text-sm"
               >
                 <span className="text-white font-medium">{name(m.a)} <span className="text-accent mx-1">vs</span> {name(m.b)}</span>
@@ -453,7 +485,7 @@ function CupRunner({
         bracket={bracket}
         cup={cup}
         playersById={playersById}
-        onPick={running ? setScoring : undefined}
+        onPick={running ? pick : undefined}
       />
 
       {lastResult && (
