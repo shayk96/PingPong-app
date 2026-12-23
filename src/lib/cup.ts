@@ -38,7 +38,7 @@ export interface GroupRow {
 }
 
 /** In a placement mini-league every pair meets this many times */
-export const GROUP_GAMES_PER_PAIR = 2
+export const GROUP_GAMES_PER_PAIR = 1
 
 export interface CupBracket {
   sections: CupSection[]

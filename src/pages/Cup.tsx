@@ -865,7 +865,7 @@ function GroupView({
           <MatchBox key={m.key} m={m} seedIds={seedIds} playersById={playersById} onPick={onPick} />
         ))}
       </div>
-      <p className="text-[11px] text-gray-500">Each pair plays {GROUP_GAMES_PER_PAIR}×. Ranked by wins, then point difference, then points scored.</p>
+      <p className="text-[11px] text-gray-500">{GROUP_GAMES_PER_PAIR === 1 ? 'Everyone plays each other once' : `Each pair plays ${GROUP_GAMES_PER_PAIR}×`}. Ranked by wins, then point difference, then points scored.</p>
     </div>
   )
 }
