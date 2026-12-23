@@ -368,13 +368,23 @@ function CupRunner({
   const name = (id: CupSlot) => (id ? playersById.get(id)?.displayName ?? '?' : '')
   const running = cup.status === 'active'
   const upNext = playOrder(cup.id, bracket.sections.flatMap(s => s.rounds.flat()).filter(m => m.ready), cup.order)
-  const later = useMemo(() => laterGames(bracket), [bracket])
-  const move = async (index: number, delta: -1 | 1) => {
-    const keys = upNext.map(m => m.key)
+  const later = useMemo(() => {
+    const custom = cup.order ?? []
+    const pos = (key: string) => {
+      const i = custom.indexOf(key)
+      return i < 0 ? Infinity : i
+    }
+    return laterGames(bracket).sort((x, y) => pos(x.key) - pos(y.key))
+  }, [bracket, cup.order])
+  const move = async (list: 'next' | 'later', index: number, delta: -1 | 1) => {
+    const nextKeys = upNext.map(m => m.key)
+    const laterKeys = later.map(m => m.key)
+    const keys = list === 'next' ? nextKeys : laterKeys
     const target = index + delta
     if (target < 0 || target >= keys.length) return
     ;[keys[index], keys[target]] = [keys[target], keys[index]]
-    const order = [...keys, ...(cup.order ?? []).filter(k => !keys.includes(k))]
+    const queued = [...nextKeys, ...laterKeys]
+    const order = [...queued, ...(cup.order ?? []).filter(k => !queued.includes(k))]
     const before = cup
     onCupChange({ ...cup, order })
     playCupSound('tap')
@@ -534,7 +544,7 @@ function CupRunner({
                   <div className="flex flex-col gap-1">
                     <button
                       type="button"
-                      onClick={() => move(i, -1)}
+                      onClick={() => move('next', i, -1)}
                       disabled={i === 0}
                       className="flex-1 w-9 rounded-lg bg-background-light border border-background-lighter text-gray-300 text-xs hover:text-white hover:border-gray-500 disabled:opacity-25"
                       aria-label="Play earlier"
@@ -543,7 +553,7 @@ function CupRunner({
                     </button>
                     <button
                       type="button"
-                      onClick={() => move(i, 1)}
+                      onClick={() => move('next', i, 1)}
                       disabled={i === upNext.length - 1}
                       className="flex-1 w-9 rounded-lg bg-background-light border border-background-lighter text-gray-300 text-xs hover:text-white hover:border-gray-500 disabled:opacity-25"
                       aria-label="Play later"
@@ -560,19 +570,40 @@ function CupRunner({
 
       {later.length > 0 && (
         <div>
-          <h3 className="text-sm font-medium text-gray-400 mb-2">Later — waiting for results</h3>
+          <h3 className="text-sm font-medium text-gray-400 mb-2">Later — waiting for results{later.length > 1 && ', arrows to change the order'}</h3>
           <div className="space-y-1.5">
-            {later.map(m => (
-              <div
-                key={m.key}
-                className="flex items-center justify-between gap-2 bg-background-light/60 rounded-xl px-4 py-2.5 border border-dashed border-background-lighter text-sm"
-              >
-                <span className="min-w-0 truncate">
-                  <span className={m.a ? 'text-gray-200 font-medium' : 'text-gray-500 italic'}>{sideLabel(bracket, m.a, m.fromA, name)}</span>
-                  <span className="text-gray-600 mx-1.5">vs</span>
-                  <span className={m.b ? 'text-gray-200 font-medium' : 'text-gray-500 italic'}>{sideLabel(bracket, m.b, m.fromB, name)}</span>
-                </span>
-                <span className="text-xs text-gray-500 shrink-0">{labelForKey(bracket, m.key)}</span>
+            {later.map((m, i) => (
+              <div key={m.key} className="flex items-stretch gap-1.5">
+                <div className="flex-1 min-w-0 flex items-center justify-between gap-2 bg-background-light/60 rounded-xl px-4 py-2.5 border border-dashed border-background-lighter text-sm">
+                  <span className="min-w-0 truncate">
+                    <span className={m.a ? 'text-gray-200 font-medium' : 'text-gray-500 italic'}>{sideLabel(bracket, m.a, m.fromA, name)}</span>
+                    <span className="text-gray-600 mx-1.5">vs</span>
+                    <span className={m.b ? 'text-gray-200 font-medium' : 'text-gray-500 italic'}>{sideLabel(bracket, m.b, m.fromB, name)}</span>
+                  </span>
+                  <span className="text-xs text-gray-500 shrink-0">{labelForKey(bracket, m.key)}</span>
+                </div>
+                {later.length > 1 && (
+                  <div className="flex flex-col gap-1">
+                    <button
+                      type="button"
+                      onClick={() => move('later', i, -1)}
+                      disabled={i === 0}
+                      className="flex-1 w-9 rounded-lg bg-background-light border border-background-lighter text-gray-300 text-xs hover:text-white hover:border-gray-500 disabled:opacity-25"
+                      aria-label="Play earlier"
+                    >
+                      ▲
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => move('later', i, 1)}
+                      disabled={i === later.length - 1}
+                      className="flex-1 w-9 rounded-lg bg-background-light border border-background-lighter text-gray-300 text-xs hover:text-white hover:border-gray-500 disabled:opacity-25"
+                      aria-label="Play later"
+                    >
+                      ▼
+                    </button>
+                  </div>
+                )}
               </div>
             ))}
           </div>
