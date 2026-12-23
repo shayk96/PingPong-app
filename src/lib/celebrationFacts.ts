@@ -11,7 +11,6 @@ export interface Fact {
   roast?: boolean
 }
 
-const ROAST_CHANCE = 0.45
 const ROAST_TTL_MS = 60_000
 const GAP_SHOWN = 40
 const TOP_FACTS = 5
@@ -78,7 +77,7 @@ export function primeFacts() {
   )
 }
 
-/** The most interesting stats for one or more games saved together (in save order), sometimes plus a burn */
+/** The most interesting stats for one or more games saved together (in save order), plus a burn */
 export async function buildFacts(games: MatchCelebration[]): Promise<Fact[]> {
   if (!baseline) primeFacts()
   const [base, roasts] = await Promise.all([baseline!, loadRoasts().catch(() => [] as Roast[])])
@@ -217,13 +216,17 @@ export async function buildFacts(games: MatchCelebration[]): Promise<Fact[]> {
     .sort((a, b) => b.score - a.score || Math.random() - 0.5)
     .slice(0, TOP_FACTS)
     .map(s => s.fact)
-  if (roasts.length && Math.random() < ROAST_CHANCE) {
-    const lastPlayed = games[games.length - 1]
-    const winnerSays = Math.random() < 0.5
+  // Every celebration ends with a burn that suits whoever says it
+  const lastPlayed = games[games.length - 1]
+  let winnerSays = Math.random() < 0.5
+  const fits = (says: 'winner' | 'loser') => roasts.filter(r => r.speaker === says || r.speaker === 'any' || !r.speaker)
+  if (!fits(winnerSays ? 'winner' : 'loser').length) winnerSays = !winnerSays
+  const pool = fits(winnerSays ? 'winner' : 'loser')
+  if (pool.length) {
     facts.push({
       who: winnerSays ? lastPlayed.winnerName : lastPlayed.loserName,
       to: winnerSays ? lastPlayed.loserName : lastPlayed.winnerName,
-      text: pick(roasts).text,
+      text: pick(pool).text,
       roast: true,
     })
   }

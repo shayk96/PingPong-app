@@ -211,6 +211,7 @@ export default function PlayerProfile() {
         opponentScore: m.playerAId === id ? m.playerBScore : m.playerAScore,
         eloDelta: m.winnerId === id ? m.winnerEloDelta : m.loserEloDelta,
         playerLucky: m.playerAId === id ? (m.playerALuckyPoints || 0) : (m.playerBLuckyPoints || 0),
+        opponentLucky: m.playerAId === id ? (m.playerBLuckyPoints || 0) : (m.playerALuckyPoints || 0),
       }))
   }, [id, matches, players])
 
@@ -1122,6 +1123,11 @@ export default function PlayerProfile() {
                     <div className={`text-xs ${match.isWin ? 'text-success' : 'text-error'}`}>
                       {formatEloDelta(match.eloDelta)} ELO
                     </div>
+                    {(match.playerLucky > 0 || match.opponentLucky > 0) && (
+                      <div className="text-[11px] text-yellow-400/90 whitespace-nowrap" title="Lucky points (this player – opponent)">
+                        🍀 {match.playerLucky}–{match.opponentLucky}
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>

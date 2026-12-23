@@ -193,9 +193,12 @@ const Cup = mongoose.model('Cup', cupSchema)
 const roastSchema = new mongoose.Schema({
   id: { type: String, required: true, unique: true },
   text: { type: String, required: true },
+  speaker: { type: String, enum: ['winner', 'loser', 'any'], default: 'any' }, // who it makes sense coming from
   createdAt: { type: Date, default: Date.now },
 })
 const Roast = mongoose.model('Roast', roastSchema)
+const ROAST_SPEAKERS = ['winner', 'loser', 'any']
+const roastJson = r => ({ id: r.id, text: r.text, speaker: r.speaker || 'any', createdAt: r.createdAt })
 
 // Generate unique ID
 function generateId() {
@@ -1390,7 +1393,7 @@ const ROAST_MAX_LENGTH = 140
 app.get('/api/roasts', async (req, res) => {
   try {
     const roasts = await Roast.find().sort({ createdAt: -1 }).limit(500).lean()
-    res.json(roasts.map(r => ({ id: r.id, text: r.text, createdAt: r.createdAt })))
+    res.json(roasts.map(roastJson))
   } catch {
     res.status(500).json({ error: 'Failed to load roasts' })
   }
@@ -1400,12 +1403,25 @@ app.post('/api/roasts', async (req, res) => {
   const text = typeof req.body?.text === 'string' ? req.body.text.replace(/\s+/g, ' ').trim() : ''
   if (!text) return res.status(400).json({ error: 'Write something first' })
   if (text.length > ROAST_MAX_LENGTH) return res.status(400).json({ error: `Keep it under ${ROAST_MAX_LENGTH} characters` })
+  const speaker = ROAST_SPEAKERS.includes(req.body?.speaker) ? req.body.speaker : 'any'
   try {
     if (await Roast.exists({ text })) return res.status(409).json({ error: 'That one is already in the Burn Book' })
-    const roast = await Roast.create({ id: generateId(), text })
-    res.status(201).json({ id: roast.id, text: roast.text, createdAt: roast.createdAt })
+    const roast = await Roast.create({ id: generateId(), text, speaker })
+    res.status(201).json(roastJson(roast))
   } catch {
     res.status(500).json({ error: 'Failed to save roast' })
+  }
+})
+
+app.patch('/api/roasts/:id', async (req, res) => {
+  const { speaker } = req.body || {}
+  if (!ROAST_SPEAKERS.includes(speaker)) return res.status(400).json({ error: 'Speaker must be winner, loser or any' })
+  try {
+    const roast = await Roast.findOneAndUpdate({ id: req.params.id }, { $set: { speaker } }, { new: true }).lean()
+    if (!roast) return res.status(404).json({ error: 'Roast not found' })
+    res.json(roastJson(roast))
+  } catch {
+    res.status(500).json({ error: 'Failed to update roast' })
   }
 })
 

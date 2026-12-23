@@ -1,9 +1,17 @@
 import { useEffect, useState } from 'react'
-import { addRoast, deleteRoast, type Roast } from '../../lib/api'
+import { addRoast, deleteRoast, setRoastSpeaker, type Roast, type RoastSpeaker } from '../../lib/api'
 import { invalidateRoasts, loadRoasts } from '../../lib/celebrationFacts'
 import type { User } from '../../types'
 
 const MAX_LENGTH = 140
+const SPEAKERS: { value: RoastSpeaker; label: string; hint: string }[] = [
+  { value: 'winner', label: '🏆 Winner', hint: 'bragging, taunting' },
+  { value: 'loser', label: '😤 Loser', hint: 'excuses, revenge' },
+  { value: 'any', label: '🤝 Either', hint: 'works both ways' },
+]
+const speakerLabel = (s: RoastSpeaker | undefined) => SPEAKERS.find(x => x.value === (s ?? 'any'))!.label
+const nextSpeaker = (s: RoastSpeaker | undefined): RoastSpeaker =>
+  SPEAKERS[(SPEAKERS.findIndex(x => x.value === (s ?? 'any')) + 1) % SPEAKERS.length].value
 
 /** Leaderboard box: write burns (Hebrew or English) and spin a random one at a player */
 export function BurnBook({ players }: { players: User[] }) {
@@ -11,6 +19,7 @@ export function BurnBook({ players }: { players: User[] }) {
   const [targetId, setTargetId] = useState('')
   const [shown, setShown] = useState<Roast | null>(null)
   const [draft, setDraft] = useState('')
+  const [speaker, setSpeaker] = useState<RoastSpeaker>('any')
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null)
   const [showAll, setShowAll] = useState(false)
@@ -33,7 +42,7 @@ export function BurnBook({ players }: { players: User[] }) {
     setSaving(true)
     setMessage(null)
     try {
-      const roast = await addRoast(text)
+      const roast = await addRoast(text, speaker)
       invalidateRoasts()
       setRoasts(prev => [roast, ...(prev ?? [])])
       setDraft('')
@@ -42,6 +51,18 @@ export function BurnBook({ players }: { players: User[] }) {
       setMessage({ text: err instanceof Error ? err.message : 'Failed to save', error: true })
     } finally {
       setSaving(false)
+    }
+  }
+
+  const cycleSpeaker = async (roast: Roast) => {
+    const next = nextSpeaker(roast.speaker)
+    setRoasts(prev => prev?.map(r => (r.id === roast.id ? { ...r, speaker: next } : r)) ?? null)
+    try {
+      await setRoastSpeaker(roast.id, next)
+      invalidateRoasts()
+    } catch {
+      setRoasts(prev => prev?.map(r => (r.id === roast.id ? roast : r)) ?? null)
+      setMessage({ text: 'Failed to update', error: true })
     }
   }
 
@@ -105,6 +126,23 @@ export function BurnBook({ players }: { players: User[] }) {
             placeholder="Write a burn… / כתבו עקיצה…"
             className="w-full px-3 py-2 rounded-lg bg-background border border-background-lighter text-white text-sm placeholder-gray-500 resize-none focus:outline-none focus:ring-1 focus:ring-accent/50"
           />
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] text-gray-500">Said by:</span>
+            {SPEAKERS.map(s => (
+              <button
+                key={s.value}
+                type="button"
+                onClick={() => setSpeaker(s.value)}
+                title={s.hint}
+                aria-pressed={speaker === s.value}
+                className={`px-2 py-0.5 rounded-full text-xs border transition-colors ${
+                  speaker === s.value ? 'bg-accent/20 border-accent/60 text-white' : 'border-background-lighter text-gray-400 hover:text-white'
+                }`}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
           <div className="mt-1.5 flex items-center justify-between gap-2">
             <span className="text-[11px] text-gray-500">{draft.length}/{MAX_LENGTH} · shows up in post-game animations too</span>
             <button
@@ -128,6 +166,13 @@ export function BurnBook({ players }: { players: User[] }) {
                 {roasts.map(r => (
                   <li key={r.id} className="flex items-start gap-2 px-3 py-2 rounded-lg bg-background text-sm text-gray-200">
                     <span dir="auto" className="flex-1 min-w-0 break-words" style={{ unicodeBidi: 'plaintext' }}>{r.text}</span>
+                    <button
+                      onClick={() => cycleSpeaker(r)}
+                      className="flex-shrink-0 px-1.5 py-0.5 rounded-full border border-background-lighter text-[11px] text-gray-400 hover:text-white whitespace-nowrap"
+                      title="Who says it in the post-game animation (tap to change)"
+                    >
+                      {speakerLabel(r.speaker)}
+                    </button>
                     <button onClick={() => remove(r)} className="flex-shrink-0 text-gray-500 hover:text-error" aria-label="Delete burn">✕</button>
                   </li>
                 ))}

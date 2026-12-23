@@ -145,9 +145,13 @@ export interface StockSeries {
   points: { t: number; c: number }[]
 }
 
+/** Who a burn makes sense coming from after a game */
+export type RoastSpeaker = 'winner' | 'loser' | 'any'
+
 export interface Roast {
   id: string
   text: string
+  speaker: RoastSpeaker
   createdAt: string
 }
 
@@ -157,13 +161,23 @@ export async function fetchRoasts(): Promise<Roast[]> {
   return res.json()
 }
 
-export async function addRoast(text: string): Promise<Roast> {
+export async function addRoast(text: string, speaker: RoastSpeaker): Promise<Roast> {
   const res = await fetch(`${API_URL}/roasts`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text }),
+    body: JSON.stringify({ text, speaker }),
   })
   if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || 'Failed to save')
+  return res.json()
+}
+
+export async function setRoastSpeaker(id: string, speaker: RoastSpeaker): Promise<Roast> {
+  const res = await fetch(`${API_URL}/roasts/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ speaker }),
+  })
+  if (!res.ok) throw new Error('Failed to update')
   return res.json()
 }
 
