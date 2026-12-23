@@ -49,14 +49,19 @@ export interface CupBracket {
 /**
  * Order to play the ready games in. The bracket keeps seed 1 in the first slot, so listing games in
  * bracket order would always start with the top seed; this shuffles them per cup, the same on every device.
+ * Games placed by hand (`custom`) come first, in that order.
  */
-export function playOrder<T extends { key: string }>(cupId: string, games: T[]): T[] {
+export function playOrder<T extends { key: string }>(cupId: string, games: T[], custom: string[] = []): T[] {
   const rank = (key: string) => {
     let h = 2166136261
     for (const ch of `${cupId}:${key}`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619)
     return h >>> 0
   }
-  return [...games].sort((x, y) => rank(x.key) - rank(y.key))
+  const pos = (key: string) => {
+    const i = custom.indexOf(key)
+    return i < 0 ? Infinity : i
+  }
+  return [...games].sort((x, y) => pos(x.key) - pos(y.key) || rank(x.key) - rank(y.key))
 }
 
 function shuffle<T>(arr: T[]): T[] {

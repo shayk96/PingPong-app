@@ -383,6 +383,8 @@ export interface Cup {
   slots: (string | null)[]
   placementMatches: boolean
   results: Record<string, CupResult>
+  /** Game keys to play first, in this order; set by hand */
+  order?: string[]
   createdAt: string
   updatedAt: string
 }
@@ -420,6 +422,10 @@ export function setCupStatus(cupId: string, status: CupStatus) {
 
 export function saveCupResult(cupId: string, key: string, result: Omit<CupResult, 'at'>) {
   return cupRequest(`/${cupId}/results`, { method: 'POST', body: JSON.stringify({ key, ...result }) }, 'Failed to save cup result')
+}
+
+export function setCupOrder(cupId: string, order: string[]) {
+  return cupRequest(`/${cupId}/order`, { method: 'PUT', body: JSON.stringify({ order }) }, 'Failed to reorder games')
 }
 
 export function removeCupResult(cupId: string, key: string) {

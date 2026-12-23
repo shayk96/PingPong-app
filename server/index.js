@@ -184,6 +184,7 @@ const cupSchema = new mongoose.Schema({
   slots: { type: [mongoose.Schema.Types.Mixed], default: [] },
   placementMatches: { type: Boolean, default: false },
   results: { type: mongoose.Schema.Types.Mixed, default: {} },
+  order: { type: [String], default: [] }, // game keys to play first, in this order (set by hand)
   createdAt: { type: Date, default: Date.now },
   updatedAt: { type: Date, default: Date.now },
 }, { minimize: false })
@@ -1530,6 +1531,25 @@ app.patch('/api/cups/:id', async (req, res) => {
 })
 
 // Record a bracket result; refuses if the slot was already scored (e.g. from another device)
+// Change which games are played first; the bracket and results are untouched
+app.put('/api/cups/:id/order', async (req, res) => {
+  const { order } = req.body
+  if (!Array.isArray(order) || order.length > 128 || !order.every(k => typeof k === 'string' && CUP_KEY_RE.test(k))) {
+    return res.status(400).json({ error: 'Invalid order' })
+  }
+  try {
+    const cup = await Cup.findOneAndUpdate(
+      { id: req.params.id, status: { $in: ['active', 'paused'] } },
+      { $set: { order: [...new Set(order)], updatedAt: new Date() } },
+      { new: true }
+    )
+    if (!cup) return res.status(404).json({ error: 'Cup not found or already closed' })
+    res.json(cupJson(cup))
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to reorder games' })
+  }
+})
+
 app.post('/api/cups/:id/results', async (req, res) => {
   const { key, matchId, winnerId, loserId, winnerScore, loserScore } = req.body
   if (!CUP_KEY_RE.test(key || '') || !matchId || !winnerId || !loserId) {

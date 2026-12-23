@@ -12,6 +12,7 @@ import {
   setCupStatus,
   saveCupResult,
   removeCupResult,
+  setCupOrder,
   type Cup as CupData,
 } from '../lib/api'
 import {
@@ -350,7 +351,23 @@ function CupRunner({
 
   const name = (id: CupSlot) => (id ? playersById.get(id)?.displayName ?? '?' : '')
   const running = cup.status === 'active'
-  const upNext = playOrder(cup.id, bracket.sections.flatMap(s => s.rounds.flat()).filter(m => m.ready))
+  const upNext = playOrder(cup.id, bracket.sections.flatMap(s => s.rounds.flat()).filter(m => m.ready), cup.order)
+  const move = async (index: number, delta: -1 | 1) => {
+    const keys = upNext.map(m => m.key)
+    const target = index + delta
+    if (target < 0 || target >= keys.length) return
+    ;[keys[index], keys[target]] = [keys[target], keys[index]]
+    const order = [...keys, ...(cup.order ?? []).filter(k => !keys.includes(k))]
+    const before = cup
+    onCupChange({ ...cup, order })
+    playCupSound('tap')
+    try {
+      onCupChange(await setCupOrder(cup.id, order))
+    } catch (err) {
+      onCupChange(before)
+      showToast(err instanceof Error ? err.message : 'Failed to reorder games', 'error')
+    }
+  }
   const [muted, setMuted] = useState(isCupMuted)
   const toggleMute = () => {
     setCupMuted(!muted)
@@ -470,17 +487,45 @@ function CupRunner({
 
       {running && upNext.length > 0 && (
         <div>
-          <h3 className="text-sm font-medium text-gray-400 mb-2">Up next — tap to enter the score</h3>
+          <h3 className="text-sm font-medium text-gray-400 mb-2">Up next — tap to enter the score{upNext.length > 1 && ', arrows to change the order'}</h3>
           <div className="space-y-1.5">
-            {upNext.map(m => (
-              <button
-                key={m.key}
-                onClick={() => pick(m)}
-                className="w-full flex items-center justify-between bg-background-light rounded-xl px-4 py-3 border border-accent/40 hover:border-accent transition-colors text-sm"
-              >
-                <span className="text-white font-medium">{name(m.a)} <span className="text-accent mx-1">vs</span> {name(m.b)}</span>
-                <span className="text-xs text-gray-400">{labelForKey(bracket, m.key)}</span>
-              </button>
+            {upNext.map((m, i) => (
+              <div key={m.key} className="flex items-stretch gap-1.5">
+                <button
+                  onClick={() => pick(m)}
+                  className={`flex-1 min-w-0 flex items-center justify-between gap-2 bg-background-light rounded-xl px-4 py-3 border transition-colors text-sm ${
+                    i === 0 ? 'border-accent' : 'border-accent/40 hover:border-accent'
+                  }`}
+                >
+                  <span className="text-white font-medium truncate">
+                    {i === 0 && <span className="text-[10px] font-bold text-accent mr-1.5">NOW</span>}
+                    {name(m.a)} <span className="text-accent mx-1">vs</span> {name(m.b)}
+                  </span>
+                  <span className="text-xs text-gray-400 shrink-0">{labelForKey(bracket, m.key)}</span>
+                </button>
+                {upNext.length > 1 && (
+                  <div className="flex flex-col gap-1">
+                    <button
+                      type="button"
+                      onClick={() => move(i, -1)}
+                      disabled={i === 0}
+                      className="flex-1 w-9 rounded-lg bg-background-light border border-background-lighter text-gray-300 text-xs hover:text-white hover:border-gray-500 disabled:opacity-25"
+                      aria-label="Play earlier"
+                    >
+                      ▲
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => move(i, 1)}
+                      disabled={i === upNext.length - 1}
+                      className="flex-1 w-9 rounded-lg bg-background-light border border-background-lighter text-gray-300 text-xs hover:text-white hover:border-gray-500 disabled:opacity-25"
+                      aria-label="Play later"
+                    >
+                      ▼
+                    </button>
+                  </div>
+                )}
+              </div>
             ))}
           </div>
         </div>
