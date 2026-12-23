@@ -21,7 +21,21 @@ export interface CupSection {
   lo: number
   hi: number
   rounds: CupMatchView[][]
+  /** Set for a mini-league of three (all its games are in rounds[0]), ranked live */
+  group?: GroupRow[]
 }
+
+export interface GroupRow {
+  id: CupSlot
+  played: number
+  wins: number
+  losses: number
+  pointsFor: number
+  pointsAgainst: number
+}
+
+/** In a placement mini-league every pair meets this many times */
+export const GROUP_GAMES_PER_PAIR = 2
 
 export interface CupBracket {
   sections: CupSection[]
@@ -110,6 +124,8 @@ export function buildBracket(
   const sections: CupSection[] = []
   const places = new Map<number, CupSlot>()
   const eliminatedIn = new Map<string, number>()
+  // Placement brackets left with a single player (everyone else a bye); they join the game for the places above
+  const lone: { slot: CupSlot; place: number }[] = []
 
   const play = (entrants: CupSlot[], lo: number, section: CupSection, round: number) => {
     if (entrants.length === 1) {
@@ -151,9 +167,12 @@ export function buildBracket(
     play(winners, lo, section, round + 1)
 
     const loserLo = lo + entrants.length / 2
+    const realLosers = losers.filter(l => l !== null)
     if (losers.length === 1) {
       places.set(loserLo, losers[0])
-    } else if (placementMatches && losers.some(l => l !== null)) {
+    } else if (placementMatches && realLosers.length === 1) {
+      lone.push({ slot: realLosers[0], place: loserLo })
+    } else if (placementMatches && realLosers.length > 0) {
       const sub: CupSection = { lo: loserLo, hi, rounds: [] }
       sections.push(sub)
       play(losers, loserLo, sub, 0)
@@ -163,14 +182,75 @@ export function buildBracket(
   const main: CupSection = { lo: 1, hi: slots.length, rounds: [] }
   sections.push(main)
   play(slots, 1, main, 0)
+
+  for (const { slot, place } of lone) {
+    const above = sections.find(s => s.lo === place - 2 && s.hi === place - 1)
+    if (!above) {
+      places.set(place, slot)
+      continue
+    }
+    const [a, b] = [above.rounds[0][0].a, above.rounds[0][0].b]
+    above.hi = place
+    above.rounds = [groupGames([a, b, slot], above.lo, place, results)]
+    above.group = groupTable([a, b, slot], above.rounds[0])
+    for (let p = above.lo; p <= place; p++) places.set(p, undefined)
+    if (above.rounds[0].every(m => m.result)) above.group.forEach((row, i) => places.set(above.lo + i, row.id))
+  }
   sections.sort((x, y) => x.lo - y.lo)
 
   const finished = sections.every(s => s.rounds.every(r => r.every(m => m.winner !== undefined)))
   return { sections, places, eliminatedIn, finished }
 }
 
+/** Every pair of the three meets GROUP_GAMES_PER_PAIR times, swapping sides each time */
+function groupGames(players: CupSlot[], lo: number, hi: number, results: Record<string, CupResult>): CupMatchView[] {
+  const pairs: [number, number][] = [[0, 1], [0, 2], [1, 2]]
+  const games: CupMatchView[] = []
+  for (let leg = 0; leg < GROUP_GAMES_PER_PAIR; leg++) {
+    for (const [i, j] of pairs) {
+      const [a, b] = leg % 2 === 0 ? [players[i], players[j]] : [players[j], players[i]]
+      const key = `${lo}-${hi}-${games.length}`
+      const result = a && b ? results[key] : undefined
+      games.push({
+        key,
+        a,
+        b,
+        result,
+        winner: result?.winnerId,
+        loser: result ? (result.winnerId === a ? b : a) : undefined,
+        ready: !!a && !!b && !result,
+        bye: false,
+      })
+    }
+  }
+  return games
+}
+
+/** Standings: most wins, then point difference, then points scored */
+function groupTable(players: CupSlot[], games: CupMatchView[]): GroupRow[] {
+  const rows = players.map(id => ({ id, played: 0, wins: 0, losses: 0, pointsFor: 0, pointsAgainst: 0 }))
+  const rowOf = (id: CupSlot) => rows.find(r => r.id === id)
+  for (const g of games) {
+    if (!g.result) continue
+    const w = rowOf(g.result.winnerId)
+    const l = rowOf(g.result.loserId)
+    if (!w || !l) continue
+    w.played++; w.wins++; w.pointsFor += g.result.winnerScore; w.pointsAgainst += g.result.loserScore
+    l.played++; l.losses++; l.pointsFor += g.result.loserScore; l.pointsAgainst += g.result.winnerScore
+  }
+  return rows
+    .map((r, order) => ({ r, order }))
+    .sort((x, y) =>
+      y.r.wins - x.r.wins ||
+      (y.r.pointsFor - y.r.pointsAgainst) - (x.r.pointsFor - x.r.pointsAgainst) ||
+      y.r.pointsFor - x.r.pointsFor ||
+      x.order - y.order)
+    .map(x => x.r)
+}
+
 /** Round label for a round whose matches decide places lo..lo+size-1 */
 export function roundLabel(section: CupSection, round: number): string {
+  if (section.group) return `Places ${section.lo}–${section.hi} · mini-league`
   const size = (section.hi - section.lo + 1) / 2 ** round
   if (section.lo === 1) {
     if (size === 2) return 'Final'

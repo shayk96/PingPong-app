@@ -76,6 +76,16 @@ const SOUNDS = {
   tap(c: AudioContext, t: number) {
     tone(c, 1400, t, 0.06, { type: 'triangle', gain: 0.2, slideTo: 1000 })
   },
+  /** Drawing the bracket: lottery balls tumbling, then a "ta-da" as the names land */
+  draw(c: AudioContext, t: number) {
+    for (let i = 0; i < 16; i++) {
+      const at = t + i * 0.045 + Math.random() * 0.02
+      tone(c, 500 + Math.random() * 900, at, 0.04, { type: 'triangle', gain: 0.12 })
+    }
+    noise(c, t, 0.75, { gain: 0.06, freq: 900, q: 0.6 })
+    tone(c, 784, t + 0.8, 0.12, { type: 'square', gain: 0.08 })
+    tone(c, 1046, t + 0.92, 0.35, { type: 'square', gain: 0.09 })
+  },
   /** The draw is made and the cup begins: drum roll + rising horn */
   start(c: AudioContext, t: number) {
     for (let i = 0; i < 10; i++) noise(c, t + i * 0.05, 0.05, { gain: 0.12 + i * 0.015, freq: 250, q: 1 })

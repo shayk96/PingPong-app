@@ -21,6 +21,7 @@ import {
   ordinal,
   isVisible,
   playOrder,
+  GROUP_GAMES_PER_PAIR,
   type CupBracket,
   type CupMatchView,
   type CupSection,
@@ -300,7 +301,7 @@ function CupSetup({
           semi-finals on; everyone else is drawn at random.
         </div>
 
-        <Button fullWidth disabled={selected.size < 3} onClick={() => setDraw(drawCup(seeded))}>
+        <Button fullWidth disabled={selected.size < 3} onClick={() => { playCupSound('draw'); setDraw(drawCup(seeded)) }}>
           {draw ? '🎲 Re-draw' : '🎲 Draw bracket'}
         </Button>
       </div>
@@ -405,7 +406,11 @@ function CupRunner({
       const stillPlaying = next.sections.flatMap(s => s.rounds.flat())
         .some(x => !x.result && !x.bye && (x.a === loserId || x.b === loserId))
       playCupSound(stillPlaying ? 'score' : 'knockout')
-      showToast(stillPlaying ? 'Result saved' : `${name(loserId)} is out 💀`, 'success')
+      const finalPlace = [...next.places.entries()].find(([, id]) => id === loserId)?.[0]
+      showToast(
+        stillPlaying ? 'Result saved' : finalPlace ? `${name(loserId)} finishes ${ordinal(finalPlace)}` : `${name(loserId)} is out 💀`,
+        'success',
+      )
     }
     onCupChange(updated)
     setScoring(null)
@@ -658,11 +663,58 @@ function CupBoard({
       {sections.map(s => (
         <div key={s.lo}>
           <h3 className="text-sm font-medium text-gray-400 mb-2">
-            {s.lo === 1 ? 'Main bracket' : `Places ${s.lo}–${s.hi}`}
+            {s.lo === 1 ? 'Main bracket' : s.group ? `Places ${s.lo}–${s.hi} · mini-league` : `Places ${s.lo}–${s.hi}`}
           </h3>
-          <BracketGraph section={s} seedIds={cup.seedIds} playersById={playersById} onPick={onPick} />
+          {s.group
+            ? <GroupView section={s} seedIds={cup.seedIds} playersById={playersById} onPick={onPick} />
+            : <BracketGraph section={s} seedIds={cup.seedIds} playersById={playersById} onPick={onPick} />}
         </div>
       ))}
+    </div>
+  )
+}
+
+/** Three players for three places: everyone plays everyone, ranked by wins then point difference */
+function GroupView({
+  section,
+  seedIds,
+  playersById,
+  onPick,
+}: {
+  section: CupSection
+  seedIds: string[]
+  playersById: Map<string, User>
+  onPick?: (m: CupMatchView) => void
+}) {
+  const rows = section.group!
+  const games = section.rounds[0]
+  const done = games.every(g => g.result)
+  const name = (id: CupSlot) => (id ? playersById.get(id)?.displayName ?? '?' : 'TBD')
+  return (
+    <div className="space-y-3">
+      <div className="bg-background-light rounded-xl border border-background-lighter overflow-hidden">
+        <div className="grid grid-cols-[2rem_1fr_2.5rem_2.5rem_3rem] px-3 py-1.5 text-[10px] uppercase tracking-wider text-gray-500 border-b border-background-lighter">
+          <span>#</span><span>Player</span><span className="text-center">W</span><span className="text-center">L</span><span className="text-right">+/−</span>
+        </div>
+        {rows.map((r, i) => {
+          const diff = r.pointsFor - r.pointsAgainst
+          return (
+            <div key={r.id ?? `tbd-${i}`} className="grid grid-cols-[2rem_1fr_2.5rem_2.5rem_3rem] items-center px-3 py-2 text-sm">
+              <span className={done ? 'text-accent font-bold' : 'text-gray-500'}>{ordinal(section.lo + i)}</span>
+              <span className={`truncate ${r.id ? 'text-white' : 'text-gray-500'}`}>{name(r.id)}</span>
+              <span className="text-center text-success tabular-nums">{r.wins}</span>
+              <span className="text-center text-error tabular-nums">{r.losses}</span>
+              <span className={`text-right tabular-nums ${diff > 0 ? 'text-success' : diff < 0 ? 'text-error' : 'text-gray-400'}`}>{diff > 0 ? '+' : ''}{diff}</span>
+            </div>
+          )
+        })}
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        {games.map(m => (
+          <MatchBox key={m.key} m={m} seedIds={seedIds} playersById={playersById} onPick={onPick} />
+        ))}
+      </div>
+      <p className="text-[11px] text-gray-500">Each pair plays {GROUP_GAMES_PER_PAIR}×. Ranked by wins, then point difference, then points scored.</p>
     </div>
   )
 }
