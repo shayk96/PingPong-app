@@ -14,6 +14,9 @@ export interface CupMatchView {
   ready: boolean
   /** One side is a bye — no game is played */
   bye: boolean
+  /** Where a side not decided yet comes from: `W:<key>` = winner of that game, `L:<key>` = its loser */
+  fromA?: string
+  fromB?: string
 }
 
 export interface CupSection {
@@ -49,7 +52,8 @@ export interface CupBracket {
 /**
  * Order to play the ready games in. The bracket keeps seed 1 in the first slot, so listing games in
  * bracket order would always start with the top seed; this shuffles them per cup, the same on every device.
- * Games placed by hand (`custom`) come first, in that order.
+ * Games placed by hand (`custom`) come first, in that order; then games for the lowest places
+ * (e.g. places 5–8 before the semi-finals).
  */
 export function playOrder<T extends { key: string }>(cupId: string, games: T[], custom: string[] = []): T[] {
   const rank = (key: string) => {
@@ -61,7 +65,13 @@ export function playOrder<T extends { key: string }>(cupId: string, games: T[], 
     const i = custom.indexOf(key)
     return i < 0 ? Infinity : i
   }
-  return [...games].sort((x, y) => pos(x.key) - pos(y.key) || rank(x.key) - rank(y.key))
+  return [...games].sort((x, y) =>
+    pos(x.key) - pos(y.key) || placesFrom(y.key) - placesFrom(x.key) || rank(x.key) - rank(y.key))
+}
+
+/** First place a game decides: keys are `<lo>-<hi>-<index>` */
+export function placesFrom(key: string): number {
+  return parseInt(key, 10)
 }
 
 function shuffle<T>(arr: T[]): T[] {
@@ -130,9 +140,9 @@ export function buildBracket(
   const places = new Map<number, CupSlot>()
   const eliminatedIn = new Map<string, number>()
   // Placement brackets left with a single player (everyone else a bye); they join the game for the places above
-  const lone: { slot: CupSlot; place: number }[] = []
+  const lone: { slot: CupSlot; from?: string; place: number }[] = []
 
-  const play = (entrants: CupSlot[], lo: number, section: CupSection, round: number) => {
+  const play = (entrants: CupSlot[], from: (string | undefined)[], lo: number, section: CupSection, round: number) => {
     if (entrants.length === 1) {
       places.set(lo, entrants[0])
       return
@@ -141,10 +151,14 @@ export function buildBracket(
     const matches: CupMatchView[] = []
     const winners: CupSlot[] = []
     const losers: CupSlot[] = []
+    const winnersFrom: string[] = []
+    const losersFrom: string[] = []
     for (let i = 0; i < entrants.length / 2; i++) {
       const a = entrants[2 * i]
       const b = entrants[2 * i + 1]
       const key = `${lo}-${hi}-${i}`
+      winnersFrom.push(`W:${key}`)
+      losersFrom.push(`L:${key}`)
       let winner: CupSlot
       let loser: CupSlot
       let result: CupResult | undefined
@@ -164,39 +178,40 @@ export function buildBracket(
         if (a) eliminatedIn.set(a, round)
         if (b) eliminatedIn.set(b, round)
       }
-      matches.push({ key, a, b, result, winner, loser, ready: !bye && !!a && !!b && !result, bye })
+      matches.push({ key, a, b, result, winner, loser, ready: !bye && !!a && !!b && !result, bye, fromA: from[2 * i], fromB: from[2 * i + 1] })
       winners.push(winner)
       losers.push(loser)
     }
     section.rounds[round] = matches
-    play(winners, lo, section, round + 1)
+    play(winners, winnersFrom, lo, section, round + 1)
 
     const loserLo = lo + entrants.length / 2
     const realLosers = losers.filter(l => l !== null)
     if (losers.length === 1) {
       places.set(loserLo, losers[0])
     } else if (placementMatches && realLosers.length === 1) {
-      lone.push({ slot: realLosers[0], place: loserLo })
+      const i = losers.findIndex(l => l !== null)
+      lone.push({ slot: losers[i], from: losersFrom[i], place: loserLo })
     } else if (placementMatches && realLosers.length > 0) {
       const sub: CupSection = { lo: loserLo, hi, rounds: [] }
       sections.push(sub)
-      play(losers, loserLo, sub, 0)
+      play(losers, losersFrom, loserLo, sub, 0)
     }
   }
 
   const main: CupSection = { lo: 1, hi: slots.length, rounds: [] }
   sections.push(main)
-  play(slots, 1, main, 0)
+  play(slots, slots.map(() => undefined), 1, main, 0)
 
-  for (const { slot, place } of lone) {
+  for (const { slot, from, place } of lone) {
     const above = sections.find(s => s.lo === place - 2 && s.hi === place - 1)
     if (!above) {
       places.set(place, slot)
       continue
     }
-    const [a, b] = [above.rounds[0][0].a, above.rounds[0][0].b]
+    const { a, b, fromA, fromB } = above.rounds[0][0]
     above.hi = place
-    above.rounds = [groupGames([a, b, slot], above.lo, place, results)]
+    above.rounds = [groupGames([a, b, slot], [fromA, fromB, from], above.lo, place, results)]
     above.group = groupTable([a, b, slot], above.rounds[0])
     for (let p = above.lo; p <= place; p++) places.set(p, undefined)
     if (above.rounds[0].every(m => m.result)) above.group.forEach((row, i) => places.set(above.lo + i, row.id))
@@ -208,12 +223,13 @@ export function buildBracket(
 }
 
 /** Every pair of the three meets GROUP_GAMES_PER_PAIR times, swapping sides each time */
-function groupGames(players: CupSlot[], lo: number, hi: number, results: Record<string, CupResult>): CupMatchView[] {
+function groupGames(players: CupSlot[], from: (string | undefined)[], lo: number, hi: number, results: Record<string, CupResult>): CupMatchView[] {
   const pairs: [number, number][] = [[0, 1], [0, 2], [1, 2]]
   const games: CupMatchView[] = []
   for (let leg = 0; leg < GROUP_GAMES_PER_PAIR; leg++) {
     for (const [i, j] of pairs) {
-      const [a, b] = leg % 2 === 0 ? [players[i], players[j]] : [players[j], players[i]]
+      const [x, y] = leg % 2 === 0 ? [i, j] : [j, i]
+      const [a, b] = [players[x], players[y]]
       const key = `${lo}-${hi}-${games.length}`
       const result = a && b ? results[key] : undefined
       games.push({
@@ -225,6 +241,8 @@ function groupGames(players: CupSlot[], lo: number, hi: number, results: Record<
         loser: result ? (result.winnerId === a ? b : a) : undefined,
         ready: !!a && !!b && !result,
         bye: false,
+        fromA: from[x],
+        fromB: from[y],
       })
     }
   }

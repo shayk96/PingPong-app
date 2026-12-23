@@ -23,6 +23,7 @@ import {
   ordinal,
   isVisible,
   playOrder,
+  placesFrom,
   GROUP_GAMES_PER_PAIR,
   type CupBracket,
   type CupMatchView,
@@ -367,6 +368,7 @@ function CupRunner({
   const name = (id: CupSlot) => (id ? playersById.get(id)?.displayName ?? '?' : '')
   const running = cup.status === 'active'
   const upNext = playOrder(cup.id, bracket.sections.flatMap(s => s.rounds.flat()).filter(m => m.ready), cup.order)
+  const later = useMemo(() => laterGames(bracket), [bracket])
   const move = async (index: number, delta: -1 | 1) => {
     const keys = upNext.map(m => m.key)
     const target = index + delta
@@ -556,6 +558,27 @@ function CupRunner({
         </div>
       )}
 
+      {later.length > 0 && (
+        <div>
+          <h3 className="text-sm font-medium text-gray-400 mb-2">Later — waiting for results</h3>
+          <div className="space-y-1.5">
+            {later.map(m => (
+              <div
+                key={m.key}
+                className="flex items-center justify-between gap-2 bg-background-light/60 rounded-xl px-4 py-2.5 border border-dashed border-background-lighter text-sm"
+              >
+                <span className="min-w-0 truncate">
+                  <span className={m.a ? 'text-gray-200 font-medium' : 'text-gray-500 italic'}>{sideLabel(bracket, m.a, m.fromA, name)}</span>
+                  <span className="text-gray-600 mx-1.5">vs</span>
+                  <span className={m.b ? 'text-gray-200 font-medium' : 'text-gray-500 italic'}>{sideLabel(bracket, m.b, m.fromB, name)}</span>
+                </span>
+                <span className="text-xs text-gray-500 shrink-0">{labelForKey(bracket, m.key)}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <CupBoard
         bracket={bracket}
         cup={cup}
@@ -615,6 +638,40 @@ function CupRunner({
       />
     </div>
   )
+}
+
+/** Games still waiting for a player, soonest first (fewest unplayed games before them) */
+function laterGames(bracket: CupBracket): CupMatchView[] {
+  const all = bracket.sections.flatMap(s => s.rounds.flat())
+  const byKey = new Map(all.map(m => [m.key, m]))
+  const memo = new Map<string, number>()
+  const wait = (m: CupMatchView): number => {
+    if (memo.has(m.key)) return memo.get(m.key)!
+    memo.set(m.key, 0)
+    const side = (id: CupSlot, from?: string) => {
+      if (id !== undefined || !from) return 0
+      const src = byKey.get(from.slice(2))
+      return src && !src.result ? 1 + wait(src) : 0
+    }
+    const w = Math.max(side(m.a, m.fromA), side(m.b, m.fromB))
+    memo.set(m.key, w)
+    return w
+  }
+  return all
+    .filter(m => !m.bye && !m.result && !m.ready && isVisible(m))
+    .sort((x, y) => wait(x) - wait(y) || placesFrom(y.key) - placesFrom(x.key))
+}
+
+/** A side of a game: the player if known, otherwise where they'll come from */
+function sideLabel(bracket: CupBracket, id: CupSlot, from: string | undefined, name: (id: CupSlot) => string): string {
+  if (id) return name(id)
+  if (id === null) return 'bye'
+  if (!from) return 'TBD'
+  const key = from.slice(2)
+  const word = from.startsWith('W:') ? 'Winner' : 'Loser'
+  const src = bracket.sections.flatMap(s => s.rounds.flat()).find(m => m.key === key)
+  if (src?.a && src?.b) return `${word} ${name(src.a)}/${name(src.b)}`
+  return `${word} of ${labelForKey(bracket, key)}`
 }
 
 function labelForKey(bracket: CupBracket, key: string): string {
