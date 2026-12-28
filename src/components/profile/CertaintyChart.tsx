@@ -8,7 +8,12 @@ import type { Match, User } from '../../types'
 ChartJS.register(LinearScale, PointElement, LineElement, Filler, Tooltip, Legend)
 
 const MAIN = { line: 'rgb(249, 115, 22)', fill: 'rgba(249, 115, 22, 0.18)', band: 'rgba(249, 115, 22, 0.35)' }
-const OTHER = { line: 'rgb(59, 130, 246)', fill: 'rgba(59, 130, 246, 0.14)', band: 'rgba(59, 130, 246, 0.3)' }
+const COMPARE_COLORS = ['59, 130, 246', '34, 197, 94', '168, 85, 247', '236, 72, 153', '234, 179, 8'].map(rgb => ({
+  line: `rgb(${rgb})`,
+  fill: `rgba(${rgb}, 0.12)`,
+  band: `rgba(${rgb}, 0.28)`,
+}))
+const MAX_COMPARE = COMPARE_COLORS.length
 const SAMPLES = 120
 
 function pdf(x: number, mu: number, sigma: number): number {
@@ -110,7 +115,7 @@ export function CertaintyChart({
   allMatches: Match[]
   currentSeasonNumber: number | undefined
 }) {
-  const [compareId, setCompareId] = useState('')
+  const [compareIds, setCompareIds] = useState<string[]>([])
   const season = currentSeasonNumber ?? 1
   const tracker = useMemo(() => replayCertainty(allMatches, season), [allMatches, season])
   const now = Date.now()
@@ -128,10 +133,10 @@ export function CertaintyChart({
       .sort((a, b) => a.displayName.localeCompare(b.displayName))
   }, [players, allMatches, season, player.id])
 
-  const other = candidates.find(p => p.id === compareId)
+  const others = compareIds.flatMap(id => candidates.filter(p => p.id === id))
   const shown = [
     { user: player, rd: rdOf(player.id), colors: MAIN },
-    ...(other ? [{ user: other, rd: rdOf(other.id), colors: OTHER }] : []),
+    ...others.map((user, i) => ({ user, rd: rdOf(user.id), colors: COMPARE_COLORS[i % COMPARE_COLORS.length] })),
   ]
 
   const lo = Math.min(...shown.map(s => s.user.eloRating - 3.5 * s.rd))
@@ -191,15 +196,39 @@ export function CertaintyChart({
       <div className="flex items-center justify-between mb-3">
         <h2 className="text-lg font-semibold text-white">Rating Certainty</h2>
         <select
-          value={compareId}
-          onChange={e => setCompareId(e.target.value)}
-          className="px-2 py-1.5 rounded-lg bg-background-light border border-background-lighter text-gray-300 text-xs focus:outline-none focus:ring-1 focus:ring-accent/50"
+          value=""
+          onChange={e => {
+            const id = e.target.value
+            if (id) setCompareIds(prev => (prev.includes(id) || prev.length >= MAX_COMPARE ? prev : [...prev, id]))
+          }}
+          disabled={compareIds.length >= MAX_COMPARE}
+          className="px-2 py-1.5 rounded-lg bg-background-light border border-background-lighter text-gray-300 text-xs focus:outline-none focus:ring-1 focus:ring-accent/50 disabled:opacity-50"
         >
-          <option value="">Compare with…</option>
-          {candidates.map(p => <option key={p.id} value={p.id}>{p.displayName}</option>)}
+          <option value="">{compareIds.length >= MAX_COMPARE ? `Up to ${MAX_COMPARE} players` : compareIds.length ? '+ Add player…' : 'Compare with…'}</option>
+          {candidates.filter(p => !compareIds.includes(p.id)).map(p => <option key={p.id} value={p.id}>{p.displayName}</option>)}
         </select>
       </div>
       <div className="bg-background-light rounded-2xl p-4 border border-background-lighter">
+        {others.length > 0 && (
+          <div className="flex flex-wrap gap-1.5 mb-3">
+            {shown.slice(1).map(s => (
+              <button
+                key={s.user.id}
+                onClick={() => setCompareIds(prev => prev.filter(id => id !== s.user.id))}
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs border text-white"
+                style={{ borderColor: s.colors.line, backgroundColor: s.colors.fill }}
+                aria-label={`Stop comparing with ${s.user.displayName}`}
+              >
+                {s.user.displayName} <span className="text-gray-400">✕</span>
+              </button>
+            ))}
+            {others.length > 1 && (
+              <button onClick={() => setCompareIds([])} className="px-2 py-1 text-xs text-gray-400 hover:text-white">
+                Clear
+              </button>
+            )}
+          </div>
+        )}
         <div className="flex items-baseline justify-between gap-2 mb-2">
           <div>
             <span className="font-display font-bold text-2xl text-white">{me.user.eloRating}</span>
@@ -224,14 +253,14 @@ export function CertaintyChart({
               </span>
             </div>
           ))}
-          {other && (
-            <div className="pt-1 text-sm">
-              <span className="text-gray-400">Chance {player.displayName} is stronger: </span>
-              <span className="font-bold text-white">
-                {Math.round(chanceStronger(player.eloRating, me.rd, other.eloRating, shown[1].rd) * 100)}%
+          {shown.slice(1).map(s => (
+            <div key={`vs-${s.user.id}`} className="pt-1 text-sm">
+              <span className="text-gray-400">Chance {player.displayName} is stronger than {s.user.displayName}: </span>
+              <span className="font-bold" style={{ color: s.colors.line }}>
+                {Math.round(chanceStronger(player.eloRating, me.rd, s.user.eloRating, s.rd) * 100)}%
               </span>
             </div>
-          )}
+          ))}
         </div>
 
         <p className="mt-3 text-[11px] text-gray-500 text-center leading-relaxed">

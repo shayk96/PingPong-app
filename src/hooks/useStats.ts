@@ -224,9 +224,13 @@ export function computeLeaderboard(
     sortByEloWithTiebreak(list, p => ({ id: p.id, elo: p.eloRating, ...recordOf(p) }), seasonMatches)
   const ranked = sortGroup(playersToRank.filter(isRanked))
   const unranked = sortGroup(playersToRank.filter(p => !isRanked(p)))
+  const h2hWins = (a: User, b: User) => seasonMatches.filter(m => m.winnerId === a.id && m.loserId === b.id).length
+  // Level on ELO across the two groups: head-to-head first, the ranked player when that's level too
+  const rankedFirst = (r: User, u: User) =>
+    r.eloRating !== u.eloRating ? r.eloRating > u.eloRating : h2hWins(r, u) >= h2hWins(u, r)
   const sortedPlayers: User[] = []
   while (ranked.length || unranked.length) {
-    if (!unranked.length || (ranked.length && ranked[0].eloRating >= unranked[0].eloRating)) sortedPlayers.push(ranked.shift()!)
+    if (!unranked.length || (ranked.length && rankedFirst(ranked[0], unranked[0]))) sortedPlayers.push(ranked.shift()!)
     else sortedPlayers.push(unranked.shift()!)
   }
 

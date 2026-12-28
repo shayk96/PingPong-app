@@ -4,7 +4,15 @@ import { usePlayers } from '../hooks/usePlayers'
 import { useMatches } from '../hooks/useMatches'
 import { useSeason } from '../hooks/useSeason'
 import { calculateElo, getRatingTier } from '../lib/elo'
-import { knownSeasonNumbers, matchSeason } from '../lib/seasons'
+import { knownSeasonNumbers, matchSeason, seasonStandings, PODIUM_MEDALS, type PodiumRank } from '../lib/seasons'
+import { sortByEloWithTiebreak } from '../lib/tiebreak'
+
+const MEDAL_TONE: Record<PodiumRank, string> = {
+  1: 'bg-yellow-500/15 border-yellow-500/40 text-yellow-300',
+  2: 'bg-gray-300/10 border-gray-300/35 text-gray-200',
+  3: 'bg-amber-700/20 border-amber-600/40 text-amber-400',
+}
+const PLACE_NAME: Record<PodiumRank, string> = { 1: 'Champion', 2: '2nd place', 3: '3rd place' }
 
 const BASE_ELO = 800
 const MIN_GAMES_ACTIVE = 5
@@ -70,6 +78,20 @@ export default function RangeScoreboard() {
     setSeasonPick(n)
   }
 
+  // Every podium finish in a finished season: player -> place -> season numbers
+  const medals = useMemo(() => {
+    const map = new Map<string, Map<PodiumRank, number[]>>()
+    for (const season of [...pastSeasons].sort((a, b) => a.seasonNumber - b.seasonNumber)) {
+      for (const s of seasonStandings(season, matches)) {
+        if (s.rank === null || s.rank > 3) continue
+        const byPlace = map.get(s.playerId) ?? new Map<PodiumRank, number[]>()
+        byPlace.set(s.rank as PodiumRank, [...(byPlace.get(s.rank as PodiumRank) ?? []), season.seasonNumber])
+        map.set(s.playerId, byPlace)
+      }
+    }
+    return map
+  }, [pastSeasons, matches])
+
   const playerMap = useMemo(() => {
     const m = new Map<string, string>()
     for (const p of players) m.set(p.id, p.displayName)
@@ -121,7 +143,7 @@ export default function RangeScoreboard() {
       loser.games += 1
     }
 
-    return [...state.values()].sort((a, b) => b.elo - a.elo)
+    return sortByEloWithTiebreak([...state.values()], s => ({ id: s.id, elo: s.elo, wins: s.wins, losses: s.losses }), inRange)
   }, [matches, rangeFrom, rangeTo, playerMap, seasonPick])
 
   const inactiveCount = useMemo(() => standings.filter(s => s.games < MIN_GAMES_ACTIVE).length, [standings])
@@ -279,6 +301,20 @@ export default function RangeScoreboard() {
                 <div className="flex-1 min-w-0">
                   <div className="font-semibold text-white flex items-center gap-1.5 min-w-0">
                     <span className="truncate min-w-0">{entry.name}</span>
+                    {([1, 2, 3] as const).map(place => {
+                      const seasons = medals.get(entry.id)?.get(place)
+                      if (!seasons) return null
+                      return (
+                        <span
+                          key={place}
+                          title={`${PLACE_NAME[place]} · Season ${seasons.join(', ')}`}
+                          className={`flex-shrink-0 inline-flex items-center gap-0.5 px-1 py-0.5 rounded-md border text-[10px] font-bold leading-none ${MEDAL_TONE[place]}`}
+                        >
+                          <span className="text-[11px]">{PODIUM_MEDALS[place]}</span>
+                          {seasons.length > 1 && `×${seasons.length}`}
+                        </span>
+                      )
+                    })}
                     {entry.games < MIN_GAMES_ACTIVE && (
                       <span className="flex-shrink-0 text-[10px] font-medium px-1.5 py-0.5 rounded bg-gray-600/40 text-gray-400">
                         provisional

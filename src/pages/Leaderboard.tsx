@@ -656,7 +656,7 @@ export default function Leaderboard() {
         </section>
       )}
 
-      <BurnBook players={activeUsers} />
+      <BurnBook players={activeUsers} seasonNumber={currentSeason?.seasonNumber} />
 
       <LeagueCertaintyChart
         players={activeUsers}

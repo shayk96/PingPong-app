@@ -18,6 +18,17 @@ ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Tooltip,
 
 type Granularity = 'day' | 'week' | 'month' | 'season'
 type Metric = 'pct' | 'count'
+/** What the day/week/month view covers: the page's season, every season, or picked dates */
+type Range = 'season' | 'all' | 'custom'
+
+function toInputDate(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+function fromInputDate(s: string): Date {
+  const [y, m, d] = s.split('-').map(Number)
+  return new Date(y, m - 1, d)
+}
 
 interface Tally {
   lucky: number
@@ -57,6 +68,14 @@ function seasonPeriodOf(m: Match, gran: Exclude<Granularity, 'season'>, seasonSt
   const day = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() - start) / DAY_MS)
   const n = Math.floor(Math.max(0, day) / SEASON_UNIT_DAYS[gran]) + 1
   return { key: n, label: `${gran === 'day' ? 'Day' : gran === 'week' ? 'Wk' : 'Month'} ${n}` }
+}
+
+/** Point shapes for this season and each season it's compared with */
+const SEASON_POINTS = ['circle', 'triangle', 'rect', 'star', 'crossRot'] as const
+
+/** Older seasons fade more, so this season stays the boldest line */
+function seasonAlpha(idx: number): number {
+  return Math.max(0.22, 0.55 - 0.12 * (idx - 1))
 }
 
 function fade(color: string, alpha: number): string {
@@ -107,7 +126,10 @@ export function LuckyPointsChart({
   const [metric, setMetric] = useState<Metric>('pct')
   const [showUnlucky, setShowUnlucky] = useState(false)
   const [showSlope, setShowSlope] = useState(false)
-  const [vsLastSeason, setVsLastSeason] = useState(false)
+  const [range, setRange] = useState<Range>('season')
+  const [customFrom, setCustomFrom] = useState(() => toInputDate(new Date(Date.now() - 30 * DAY_MS)))
+  const [customTo, setCustomTo] = useState(() => toInputDate(new Date()))
+  const [vsSeasons, setVsSeasons] = useState<number[]>([])
   const [compareIds, setCompareIds] = useState<string[]>([])
   const [picking, setPicking] = useState(false)
   const [showNvda, setShowNvda] = useState(false)
@@ -117,21 +139,38 @@ export function LuckyPointsChart({
     () => new Map(seasons.map(s => [s.seasonNumber, new Date(s.startedAt)])),
     [seasons],
   )
-  const lastSeasonNumber = seasonNumber !== undefined && seasonStarts.has(seasonNumber - 1) ? seasonNumber - 1 : undefined
-  const seasonMode = vsLastSeason && gran !== 'season' && seasonNumber !== undefined && lastSeasonNumber !== undefined
-  // Season-vs-season lines up periods by "day N of the season", which has no single calendar date for a share price
-  const nvdaOn = showNvda && !seasonMode
+  const trackingStart = useMemo(() => luckyTrackingStart(allMatches), [allMatches])
+  // Earlier seasons that have lucky points recorded, newest first
+  const previousSeasons = useMemo(() => {
+    if (seasonNumber === undefined || trackingStart === null) return []
+    const tracked = new Set(
+      allMatches.filter(m => new Date(m.createdAt).getTime() >= trackingStart).map(m => m.seasonNumber ?? 1),
+    )
+    return [...tracked].filter(n => n < seasonNumber && seasonStarts.has(n)).sort((a, b) => b - a)
+  }, [allMatches, trackingStart, seasonNumber, seasonStarts])
+  const shownVs = vsSeasons.filter(n => previousSeasons.includes(n)).sort((a, b) => b - a)
+  const seasonMode = shownVs.length > 0 && gran !== 'season' && seasonNumber !== undefined
+  /** This season first, then the ones it's compared with */
+  const compareSeasons = seasonMode ? [seasonNumber!, ...shownVs] : []
+  const nvdaOn = showNvda
 
   const source = useMemo(() => {
     const pool = seasonMode
-      ? allMatches.filter(m => {
-          const n = m.seasonNumber ?? 1
-          return n === seasonNumber || n === lastSeasonNumber
-        })
-      : gran === 'season' ? allMatches : matches
-    const start = luckyTrackingStart(allMatches)
-    return start === null ? [] : pool.filter(m => new Date(m.createdAt).getTime() >= start)
-  }, [gran, matches, allMatches, seasonMode, seasonNumber, lastSeasonNumber])
+      ? allMatches.filter(m => compareSeasons.includes(m.seasonNumber ?? 1))
+      : gran === 'season' || range !== 'season' ? allMatches : matches
+    if (trackingStart === null) return []
+    let from = trackingStart
+    let to = Infinity
+    if (!seasonMode && gran !== 'season' && range === 'custom') {
+      from = Math.max(from, fromInputDate(customFrom).getTime())
+      to = fromInputDate(customTo).getTime() + DAY_MS
+    }
+    return pool.filter(m => {
+      const t = new Date(m.createdAt).getTime()
+      return t >= from && t < to
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gran, matches, allMatches, seasonMode, compareSeasons.join(','), range, customFrom, customTo, trackingStart])
 
   const nameOf = useMemo(() => new Map(players.map(p => [p.id, p.displayName])), [players])
 
@@ -150,10 +189,9 @@ export function LuckyPointsChart({
   const shownIds = [player.id, ...compareIds.filter(id => candidates.includes(id))]
 
   const chart = useMemo(() => {
-    // One line per player, or per player and season when comparing with last season
-    const seriesFor = (id: string, m: Match) =>
-      seasonMode ? `${id}|${(m.seasonNumber ?? 1) === seasonNumber ? 'this' : 'last'}` : id
-    const seriesKeys = shownIds.flatMap(id => (seasonMode ? [`${id}|this`, `${id}|last`] : [id]))
+    // One line per player, or per player and season when comparing seasons
+    const seriesFor = (id: string, m: Match) => (seasonMode ? `${id}|${m.seasonNumber ?? 1}` : id)
+    const seriesKeys = shownIds.flatMap(id => (seasonMode ? compareSeasons.map(n => `${id}|${n}`) : [id]))
     const periods = new Map<number, string>()
     const tallies = new Map<string, Map<number, Tally>>(seriesKeys.map(k => [k, new Map()]))
     for (const m of source) {
@@ -187,9 +225,10 @@ export function LuckyPointsChart({
     seriesKeys.forEach(seriesKey => {
       const [id, tag] = seriesKey.split('|')
       const i = shownIds.indexOf(id)
-      const last = tag === 'last'
-      const color = last ? fade(COLORS[i % COLORS.length], 0.45) : COLORS[i % COLORS.length]
-      const name = (nameOf.get(id) ?? '?') + (tag ? ` · S${last ? lastSeasonNumber : seasonNumber}` : '')
+      const seasonIdx = tag ? compareSeasons.indexOf(Number(tag)) : 0
+      const last = seasonIdx > 0
+      const color = last ? fade(COLORS[i % COLORS.length], seasonAlpha(seasonIdx)) : COLORS[i % COLORS.length]
+      const name = (nameOf.get(id) ?? '?') + (tag ? ` · S${tag}` : '')
       const byPeriod = tallies.get(seriesKey)!
       const lines: { unlucky: boolean; values: (number | null)[] }[] = [
         { unlucky: false, values: keys.map(k => value(byPeriod.get(k), false)) },
@@ -207,7 +246,7 @@ export function LuckyPointsChart({
           borderWidth: i === 0 && !last ? 2.5 : 2,
           pointRadius: 3,
           pointHoverRadius: 6,
-          pointStyle: unlucky ? 'rectRot' : last ? 'triangle' : 'circle',
+          pointStyle: unlucky ? 'rectRot' : SEASON_POINTS[seasonIdx % SEASON_POINTS.length],
           spanGaps: true,
           tension: 0.25,
         })
@@ -218,7 +257,7 @@ export function LuckyPointsChart({
             label: `${label} trend`,
             data: t.line,
             isTrend: true,
-            borderColor: fade(COLORS[i % COLORS.length], last ? 0.3 : 0.55),
+            borderColor: fade(COLORS[i % COLORS.length], last ? seasonAlpha(seasonIdx) * 0.65 : 0.55),
             borderDash: [8, 5],
             borderWidth: 1.5,
             pointRadius: 0,
@@ -241,27 +280,51 @@ export function LuckyPointsChart({
         }
         return k + (gran === 'week' ? 7 : 1) * DAY_MS
       }
-      const closes = keys.map(k => closeAt(points, Math.min(periodEnd(k) - 1, now)))
-      datasets.push({
-        label: 'NVDA',
-        data: closes,
-        isStock: true,
-        yAxisID: 'nvda',
-        borderColor: NVDA_COLOR,
-        backgroundColor: NVDA_COLOR,
-        borderWidth: 1.5,
-        pointRadius: 2,
-        pointHoverRadius: 5,
-        spanGaps: true,
-        tension: 0.2,
-      })
+      // Season vs season: period N of each season is priced at the end of that season's own period N
+      const seasonPeriodEnd = (n: number, k: number) => {
+        const start = seasonStarts.get(n)!
+        const day0 = new Date(start.getFullYear(), start.getMonth(), start.getDate()).getTime()
+        return day0 + k * SEASON_UNIT_DAYS[gran as Exclude<Granularity, 'season'>] * DAY_MS
+      }
+      const lines = seasonMode
+        ? compareSeasons.map((n, idx) => {
+            const seasonEnd = seasonStarts.get(n + 1)?.getTime() ?? now
+            return {
+              label: `NVDA · S${n}`,
+              idx,
+              closes: keys.map(k => {
+                const end = seasonPeriodEnd(n, k)
+                return end - DAY_MS >= seasonEnd ? null : closeAt(points, Math.min(end - 1, seasonEnd, now))
+              }),
+            }
+          })
+        : [{ label: 'NVDA', idx: 0, closes: keys.map(k => closeAt(points, Math.min(periodEnd(k) - 1, now))) }]
+      for (const line of lines) {
+        const color = line.idx ? fade(NVDA_COLOR, seasonAlpha(line.idx)) : NVDA_COLOR
+        datasets.push({
+          label: line.label,
+          data: line.closes,
+          isStock: true,
+          yAxisID: 'nvda',
+          borderColor: color,
+          backgroundColor: color,
+          borderWidth: 1.5,
+          borderDash: line.idx ? [3, 3] : undefined,
+          pointRadius: 2,
+          pointStyle: SEASON_POINTS[line.idx % SEASON_POINTS.length],
+          pointHoverRadius: 5,
+          spanGaps: true,
+          tension: 0.2,
+        })
+      }
       const mine = datasets[0].data as (number | null)[]
+      const closes = lines[0].closes
       nvdaCorrelation = correlation(
         keys.flatMap((_, i) => (mine[i] != null && closes[i] != null ? [[mine[i]!, closes[i]!] as [number, number]] : [])),
       )
     }
     return { labels: keys.map(k => periods.get(k)!), datasets, slopes, nvdaCorrelation }
-  }, [source, gran, metric, showUnlucky, showSlope, shownIds.join(','), nameOf, seasonMode, seasonNumber, lastSeasonNumber, seasonStarts, nvdaOn, nvda.data])
+  }, [source, gran, metric, showUnlucky, showSlope, shownIds.join(','), nameOf, seasonMode, compareSeasons.join(','), seasonStarts, nvdaOn, nvda.data])
 
   const unit = metric === 'pct' ? '%' : ''
   const perPeriod = { day: 'day', week: 'week', month: 'month', season: 'season' }[gran]
@@ -290,7 +353,7 @@ export function LuckyPointsChart({
         filter: (item: { dataset: { isTrend?: boolean }; raw: unknown }) => !item.dataset.isTrend && item.raw !== null,
         callbacks: {
           label: (ctx: { dataset: { label?: string; games?: number[]; isStock?: boolean }; dataIndex: number; raw: unknown }) => {
-            if (ctx.dataset.isStock) return `NVDA: $${Number(ctx.raw).toFixed(2)}`
+            if (ctx.dataset.isStock) return `${ctx.dataset.label}: $${Number(ctx.raw).toFixed(2)}`
             const games = ctx.dataset.games?.[ctx.dataIndex] ?? 0
             return `${ctx.dataset.label}: ${ctx.raw}${unit} (${games} game${games === 1 ? '' : 's'})`
           },
@@ -388,13 +451,65 @@ export function LuckyPointsChart({
           <button onClick={() => setMetric('count')} className={pill(metric === 'count')}>Total</button>
           <button onClick={() => setShowUnlucky(v => !v)} className={pill(showUnlucky)}>Unlucky</button>
           <button onClick={() => setShowSlope(v => !v)} className={pill(showSlope)}>Slope</button>
-          {lastSeasonNumber !== undefined && gran !== 'season' && (
-            <button onClick={() => setVsLastSeason(v => !v)} className={pill(seasonMode)}>
-              vs Season {lastSeasonNumber}
-            </button>
-          )}
-          {!seasonMode && <NvdaToggle on={showNvda} onToggle={() => setShowNvda(v => !v)} data={nvda.data} error={nvda.error} />}
+          <NvdaToggle on={showNvda} onToggle={() => setShowNvda(v => !v)} data={nvda.data} error={nvda.error} />
         </div>
+        {gran !== 'season' && (
+          <div className="flex flex-wrap justify-center gap-1.5 mb-3">
+            <button
+              onClick={() => { setRange('season'); setVsSeasons([]) }}
+              className={pill(!seasonMode && range === 'season')}
+            >
+              {seasonNumber !== undefined ? `Season ${seasonNumber}` : 'This range'}
+            </button>
+            <button
+              onClick={() => { setRange('all'); setVsSeasons([]) }}
+              className={pill(!seasonMode && range === 'all')}
+            >
+              All time
+            </button>
+            <button
+              onClick={() => { setRange('custom'); setVsSeasons([]) }}
+              className={pill(!seasonMode && range === 'custom')}
+            >
+              Custom
+            </button>
+            {previousSeasons.map(n => (
+              <button
+                key={n}
+                onClick={() => setVsSeasons(prev => (prev.includes(n) ? prev.filter(x => x !== n) : [...prev, n]))}
+                className={pill(shownVs.includes(n))}
+              >
+                vs S{n}
+              </button>
+            ))}
+          </div>
+        )}
+        {gran !== 'season' && !seasonMode && range === 'custom' && (
+          <div className="flex items-end gap-2 mb-3">
+            <label className="flex-1 min-w-0">
+              <span className="block text-[11px] text-gray-500 mb-1">From</span>
+              <input
+                type="date"
+                value={customFrom}
+                max={customTo}
+                onChange={e => e.target.value && setCustomFrom(e.target.value)}
+                className="w-full bg-background border border-background-lighter rounded-lg px-2 py-1.5 text-white text-xs focus:outline-none focus:border-accent/60"
+              />
+            </label>
+            <span className="pb-2 text-gray-500">–</span>
+            <label className="flex-1 min-w-0">
+              <span className="block text-[11px] text-gray-500 mb-1">To</span>
+              <input
+                type="date"
+                value={customTo}
+                min={customFrom}
+                max={toInputDate(new Date())}
+                onChange={e => e.target.value && setCustomTo(e.target.value)}
+                className="w-full bg-background border border-background-lighter rounded-lg px-2 py-1.5 text-white text-xs focus:outline-none focus:border-accent/60"
+              />
+            </label>
+          </div>
+        )}
 
         <div className="h-56">
           {hasData ? (
@@ -410,7 +525,10 @@ export function LuckyPointsChart({
             : `Lucky points per ${perPeriod}`}
           {showUnlucky && (metric === 'pct' ? ' · unlucky = opponents’ lucky points as a share of points conceded' : ' · unlucky = lucky points opponents got against them')}
           {gran === 'season' && ' · season view covers every season'}
-          {seasonMode && ` · Season ${seasonNumber} vs Season ${lastSeasonNumber}, lined up by ${perPeriod} of the season${gran === 'month' ? ' (30-day blocks)' : ''}`}
+          {!seasonMode && range === 'all' && gran !== 'season' && ' · every season since lucky points were tracked'}
+          {!seasonMode && range === 'custom' && gran !== 'season' && ` · ${fromInputDate(customFrom).toLocaleDateString()} – ${fromInputDate(customTo).toLocaleDateString()}`}
+          {seasonMode && ` · Season ${compareSeasons.join(' vs Season ')}, lined up by ${perPeriod} of the season${gran === 'month' ? ' (30-day blocks)' : ''}`}
+          {seasonMode && nvdaOn && ' · each NVDA line is priced on that season’s own dates'}
         </p>
 
         {nvdaOn && chart.nvdaCorrelation != null && (
