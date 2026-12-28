@@ -9,6 +9,7 @@ export interface Fact {
   to?: string
   text: string
   roast?: boolean
+  roastId?: string
 }
 
 const ROAST_TTL_MS = 60_000
@@ -223,11 +224,13 @@ export async function buildFacts(games: MatchCelebration[]): Promise<Fact[]> {
   if (!fits(winnerSays ? 'winner' : 'loser').length) winnerSays = !winnerSays
   const pool = fits(winnerSays ? 'winner' : 'loser')
   if (pool.length) {
+    const burn = pick(pool)
     facts.push({
       who: winnerSays ? lastPlayed.winnerName : lastPlayed.loserName,
       to: winnerSays ? lastPlayed.loserName : lastPlayed.winnerName,
-      text: pick(pool).text,
+      text: burn.text,
       roast: true,
+      roastId: burn.id,
     })
   }
   return facts

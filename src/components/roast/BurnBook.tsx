@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { addRoast, deleteRoast, setRoastSpeaker, type Roast, type RoastSpeaker } from '../../lib/api'
 import { invalidateRoasts, loadRoasts } from '../../lib/celebrationFacts'
+import { hasFired, seasonFires, toggleFire } from '../../lib/burnVotes'
 import type { User } from '../../types'
 
 const MAX_LENGTH = 140
@@ -14,7 +15,7 @@ const nextSpeaker = (s: RoastSpeaker | undefined): RoastSpeaker =>
   SPEAKERS[(SPEAKERS.findIndex(x => x.value === (s ?? 'any')) + 1) % SPEAKERS.length].value
 
 /** Leaderboard box: write burns (Hebrew or English) and spin a random one at a player */
-export function BurnBook({ players }: { players: User[] }) {
+export function BurnBook({ players, seasonNumber }: { players: User[]; seasonNumber?: number }) {
   const [roasts, setRoasts] = useState<Roast[] | null>(null)
   const [targetId, setTargetId] = useState('')
   const [shown, setShown] = useState<Roast | null>(null)
@@ -66,6 +67,35 @@ export function BurnBook({ players }: { players: User[] }) {
     }
   }
 
+  const fire = async (roast: Roast) => {
+    try {
+      const updated = await toggleFire(roast.id)
+      invalidateRoasts()
+      setRoasts(prev => prev?.map(r => (r.id === roast.id ? updated : r)) ?? null)
+      if (shown?.id === roast.id) setShown(updated)
+    } catch {
+      setMessage({ text: 'Failed to vote', error: true })
+    }
+  }
+  const fireButton = (roast: Roast) => {
+    const mine = hasFired(roast.id)
+    const count = seasonFires(roast, seasonNumber)
+    return (
+      <button
+        type="button"
+        onClick={() => fire(roast)}
+        aria-pressed={mine}
+        title="Burn of the season vote"
+        className={`flex-shrink-0 px-1.5 py-0.5 rounded-full border text-[11px] whitespace-nowrap transition-colors ${
+          mine ? 'bg-red-500/25 border-red-500/60 text-red-100' : 'border-background-lighter text-gray-400 hover:text-white'
+        }`}
+      >
+        🔥 {count}
+      </button>
+    )
+  }
+  const ranked = roasts ? [...roasts].sort((a, b) => seasonFires(b, seasonNumber) - seasonFires(a, seasonNumber)) : []
+
   const remove = async (roast: Roast) => {
     if (!window.confirm(`Delete this burn?\n\n${roast.text}`)) return
     try {
@@ -110,6 +140,11 @@ export function BurnBook({ players }: { players: User[] }) {
               style={{ unicodeBidi: 'plaintext' }}
             >
               🔥 {target && <><bdi className="text-red-300">{target.displayName}</bdi>: </>}<bdi>{shown.text}</bdi>
+            </div>
+          )}
+          {shown && (
+            <div className="mt-1.5 flex justify-center items-center gap-2 text-[11px] text-gray-500">
+              Good one? {fireButton(shown)}
             </div>
           )}
           {roasts && roasts.length === 0 && (
@@ -163,9 +198,10 @@ export function BurnBook({ players }: { players: User[] }) {
             </button>
             {showAll && (
               <ul className="mt-2 space-y-1.5 max-h-64 overflow-y-auto">
-                {roasts.map(r => (
+                {ranked.map(r => (
                   <li key={r.id} className="flex items-start gap-2 px-3 py-2 rounded-lg bg-background text-sm text-gray-200">
                     <span dir="auto" className="flex-1 min-w-0 break-words" style={{ unicodeBidi: 'plaintext' }}>{r.text}</span>
+                    {fireButton(r)}
                     <button
                       onClick={() => cycleSpeaker(r)}
                       className="flex-shrink-0 px-1.5 py-0.5 rounded-full border border-background-lighter text-[11px] text-gray-400 hover:text-white whitespace-nowrap"

@@ -152,7 +152,19 @@ export interface Roast {
   id: string
   text: string
   speaker: RoastSpeaker
+  /** season number -> 🔥 votes that season */
+  fires?: Record<string, number>
   createdAt: string
+}
+
+export async function fireRoast(id: string, delta: 1 | -1): Promise<Roast> {
+  const res = await fetch(`${API_URL}/roasts/${id}/fire`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ delta }),
+  })
+  if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || 'Failed to vote')
+  return res.json()
 }
 
 export async function fetchRoasts(): Promise<Roast[]> {

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { MATCH_SAVED_EVENT, type MatchCelebration } from '../../lib/api'
-import { buildFacts, primeFacts, type Fact } from '../../lib/celebrationFacts'
+import { buildFacts, invalidateRoasts, primeFacts, type Fact } from '../../lib/celebrationFacts'
+import { hasFired, toggleFire } from '../../lib/burnVotes'
 
 const LAST_VARIANT_KEY = 'pingpong:last-celebration'
 const VARIANTS = ['confetti', 'fireworks', 'rocket', 'lightning', 'rain', 'disco', 'neon'] as const
@@ -222,7 +223,7 @@ function StatsList({ facts }: { facts: Fact[] | null }) {
               <div className="text-xs text-red-300/90 mb-0.5">
                 🗣️ <bdi className="font-semibold text-red-200">{fact.who}</bdi> to <bdi className="font-semibold text-red-200">{fact.to}</bdi>:
               </div>
-              <div className="text-base"><bdi>{fact.text}</bdi> 🔥</div>
+              <div className="text-base"><bdi>{fact.text}</bdi> {fact.roastId ? <BurnVote roastId={fact.roastId} /> : '🔥'}</div>
             </>
           ) : (
             <>
@@ -233,6 +234,34 @@ function StatsList({ facts }: { facts: Fact[] | null }) {
         </li>
       ))}
     </ul>
+  )
+}
+
+/** Tap the 🔥 to vote the burn towards Burn of the Season */
+function BurnVote({ roastId }: { roastId: string }) {
+  const [fired, setFired] = useState(() => hasFired(roastId))
+  const vote = async (e: React.MouseEvent) => {
+    e.stopPropagation()
+    setFired(f => !f)
+    try {
+      await toggleFire(roastId)
+      invalidateRoasts()
+    } catch {
+      setFired(hasFired(roastId))
+    }
+  }
+  return (
+    <button
+      type="button"
+      onClick={vote}
+      aria-pressed={fired}
+      title="Vote for Burn of the Season"
+      className={`inline-flex items-center gap-1 align-middle ml-1 px-2 py-0.5 rounded-full text-xs font-semibold border transition-all ${
+        fired ? 'bg-red-500/40 border-red-300 text-white scale-110' : 'border-red-400/50 text-red-200 hover:bg-red-500/20'
+      }`}
+    >
+      🔥 {fired ? 'Voted' : 'Vote'}
+    </button>
   )
 }
 

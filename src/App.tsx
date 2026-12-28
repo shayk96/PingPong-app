@@ -11,6 +11,7 @@ import Records from './pages/Records'
 import SeasonHistory from './pages/SeasonHistory'
 import Rules from './pages/Rules'
 import Cup from './pages/Cup'
+import Wrapped from './pages/Wrapped'
 
 function App() {
   return (
@@ -28,6 +29,7 @@ function App() {
         <Route path="seasons" element={<SeasonHistory />} />
         <Route path="rules" element={<Rules />} />
         <Route path="cup" element={<Cup />} />
+        <Route path="wrapped" element={<Wrapped />} />
       </Route>
       
       {/* Catch all */}

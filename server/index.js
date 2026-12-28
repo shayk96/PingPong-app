@@ -195,11 +195,12 @@ const roastSchema = new mongoose.Schema({
   id: { type: String, required: true, unique: true },
   text: { type: String, required: true },
   speaker: { type: String, enum: ['winner', 'loser', 'any'], default: 'any' }, // who it makes sense coming from
+  fires: { type: mongoose.Schema.Types.Mixed, default: {} }, // season number -> 🔥 votes that season
   createdAt: { type: Date, default: Date.now },
 })
 const Roast = mongoose.model('Roast', roastSchema)
 const ROAST_SPEAKERS = ['winner', 'loser', 'any']
-const roastJson = r => ({ id: r.id, text: r.text, speaker: r.speaker || 'any', createdAt: r.createdAt })
+const roastJson = r => ({ id: r.id, text: r.text, speaker: r.speaker || 'any', fires: r.fires || {}, createdAt: r.createdAt })
 
 // Generate unique ID
 function generateId() {
@@ -1423,6 +1424,25 @@ app.patch('/api/roasts/:id', async (req, res) => {
     res.json(roastJson(roast))
   } catch {
     res.status(500).json({ error: 'Failed to update roast' })
+  }
+})
+
+app.post('/api/roasts/:id/fire', async (req, res) => {
+  const { delta } = req.body || {}
+  if (delta !== 1 && delta !== -1) return res.status(400).json({ error: 'delta must be 1 or -1' })
+  try {
+    const season = await Season.findOne({ isActive: true })
+    if (!season) return res.status(400).json({ error: 'No active season' })
+    const key = `fires.${season.seasonNumber}`
+    const roast = await Roast.findOneAndUpdate({ id: req.params.id }, { $inc: { [key]: delta } }, { new: true }).lean()
+    if (!roast) return res.status(404).json({ error: 'Roast not found' })
+    if ((roast.fires?.[season.seasonNumber] ?? 0) <= 0) {
+      await Roast.updateOne({ id: req.params.id }, { $unset: { [key]: '' } })
+      delete roast.fires[season.seasonNumber]
+    }
+    res.json(roastJson(roast))
+  } catch {
+    res.status(500).json({ error: 'Failed to vote' })
   }
 })
 
