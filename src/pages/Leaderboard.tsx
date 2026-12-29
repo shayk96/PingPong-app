@@ -16,7 +16,7 @@ import { MatchCard } from '../components/match/MatchCard'
 import { EditMatchModal, canEditMatch, isInClosedSeason } from '../components/match/EditMatchModal'
 import { WeirdStatsBanner } from '../components/WeirdStatsBanner'
 import { Modal, Button, Input, ToastContainer, useToast } from '../components/ui'
-import { lastSeasonBadges, filterBySeason, knownSeasonNumbers, PODIUM_MEDALS, type SeasonFilterValue } from '../lib/seasons'
+import { lastSeasonBadges, allSeasonMedals, filterBySeason, knownSeasonNumbers, PODIUM_MEDALS, type SeasonFilterValue } from '../lib/seasons'
 import { SeasonFilter } from '../components/season/SeasonFilter'
 import type { User, Match } from '../types'
 
@@ -47,6 +47,7 @@ export default function Leaderboard() {
   )
   const inactiveCount = useMemo(() => fullLeaderboard.filter(e => e.isInactive).length, [fullLeaderboard])
   const seasonBadges = useMemo(() => lastSeasonBadges(pastSeasons, matches), [pastSeasons, matches])
+  const seasonMedals = useMemo(() => allSeasonMedals(pastSeasons, matches), [pastSeasons, matches])
   const lastPodium = useMemo(
     () =>
       [...seasonBadges.entries()]
@@ -614,7 +615,7 @@ export default function Leaderboard() {
             <LeaderboardTable
               entries={leaderboard}
               matches={seasonMatches}
-              seasonBadges={seasonBadges}
+              seasonBadges={seasonMedals}
             />
           )}
           <button

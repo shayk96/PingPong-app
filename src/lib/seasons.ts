@@ -90,6 +90,28 @@ export function lastSeasonBadges(pastSeasons: Season[], matches: Match[] = []): 
   return map
 }
 
+/** All podium finishes of one place, e.g. champion in seasons 1 and 2 */
+export interface SeasonMedal {
+  rank: PodiumRank
+  seasonNumbers: number[]
+}
+
+/** Every podium finish in every completed season, per player, best place first */
+export function allSeasonMedals(pastSeasons: Season[], matches: Match[] = []): Map<string, SeasonMedal[]> {
+  const map = new Map<string, SeasonMedal[]>()
+  for (const season of [...pastSeasons].sort((a, b) => a.seasonNumber - b.seasonNumber)) {
+    for (const p of seasonStandings(season, matches)) {
+      if (p.rank === null || p.rank > 3) continue
+      const medals = map.get(p.playerId) ?? []
+      const medal = medals.find(m => m.rank === p.rank)
+      if (medal) medal.seasonNumbers.push(season.seasonNumber)
+      else medals.push({ rank: p.rank as PodiumRank, seasonNumbers: [season.seasonNumber] })
+      map.set(p.playerId, medals.sort((a, b) => a.rank - b.rank))
+    }
+  }
+  return map
+}
+
 /** Every season number known from the season list or the matches themselves, ascending. */
 export function knownSeasonNumbers(seasons: Season[], matches: Match[]): number[] {
   const set = new Set<number>(seasons.map(s => s.seasonNumber))

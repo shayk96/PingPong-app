@@ -33,7 +33,7 @@ import { useSeason } from '../hooks/useSeason'
 import {
   filterBySeason,
   knownSeasonNumbers,
-  lastSeasonBadges,
+  allSeasonMedals,
   matchSeason,
   seasonStandings,
   PODIUM_MEDALS,
@@ -41,7 +41,7 @@ import {
   type SeasonFilterValue,
 } from '../lib/seasons'
 import { SeasonFilter } from '../components/season/SeasonFilter'
-import { SeasonBadgePill } from '../components/season/SeasonBadgePill'
+import { SeasonMedals } from '../components/season/SeasonBadgePill'
 import { LuckyPointsChart } from '../components/profile/LuckyPointsChart'
 import { CertaintyChart } from '../components/profile/CertaintyChart'
 import { NvdaToggle } from '../components/profile/NvdaToggle'
@@ -165,8 +165,8 @@ export default function PlayerProfile() {
     return entry?.rank || 0
   }, [leaderboard, id])
 
-  const seasonBadge = useMemo(
-    () => (id ? lastSeasonBadges(pastSeasons, allMatches).get(id) : undefined),
+  const seasonMedals = useMemo(
+    () => (id ? allSeasonMedals(pastSeasons, allMatches).get(id) : undefined),
     [pastSeasons, allMatches, id],
   )
 
@@ -642,9 +642,9 @@ export default function PlayerProfile() {
           </div>
         </div>
 
-        {seasonBadge && (
-          <div className="mt-3">
-            <SeasonBadgePill badge={seasonBadge} />
+        {seasonMedals && (
+          <div className="mt-3 flex flex-wrap justify-center gap-1.5">
+            <SeasonMedals medals={seasonMedals} />
           </div>
         )}
 

@@ -3,8 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import type { LeaderboardEntry, Match } from '../../types'
 import { getRatingTier } from '../../lib/elo'
 import { computeCurrentStreaks } from '../../lib/streaks'
-import type { SeasonBadge } from '../../lib/seasons'
-import { SeasonBadgePill } from '../season/SeasonBadgePill'
+import type { SeasonMedal } from '../../lib/seasons'
+import { SeasonMedals } from '../season/SeasonBadgePill'
 
 // Streak thresholds for hot/cold badges
 const FIRE_MIN = 6 // winning streak of over 5 games
@@ -22,8 +22,8 @@ interface Momentum {
 interface LeaderboardTableProps {
   entries: LeaderboardEntry[]
   matches?: Match[]
-  /** Podium of the last completed season, keyed by player id */
-  seasonBadges?: Map<string, SeasonBadge>
+  /** Podium finishes from every completed season, keyed by player id */
+  seasonBadges?: Map<string, SeasonMedal[]>
 }
 
 export function LeaderboardTable({ entries, matches = [], seasonBadges }: LeaderboardTableProps) {
@@ -117,7 +117,7 @@ export function LeaderboardTable({ entries, matches = [], seasonBadges }: Leader
                 <span className="text-xs text-yellow-400">{getRatingTier(entry.user.eloRating)}</span>
                 {(seasonBadge || pw > 0 || onFire || onIce) && (
                   <span className="flex items-center gap-1.5">
-                    {seasonBadge && <SeasonBadgePill badge={seasonBadge} compact />}
+                    <SeasonMedals medals={seasonBadge} compact />
                     {pw > 0 && (
                       <span
                         className="inline-flex items-center gap-0.5"
