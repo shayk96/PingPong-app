@@ -175,6 +175,8 @@ function GlickoRules({ title }: { title: string }) {
             ['Beating a new player', 'Winner gets half points if the loser has under 5 games ever'],
             ['Win streak bonus', '+1 per 5 wins in a row (5–9: +1, 10–14: +2…). Loser unaffected'],
             ['Streak breaker', 'Ending your losing streak of 5+ moves both players ×1.25 (10+: ×1.5)'],
+            ['Upset', 'When the lower-rated player wins, they gain at least as much as the favourite loses'],
+            ['Upset', 'When the lower-rated player wins, they gain at least as much as the favourite loses'],
             ['Minimum', 'Winner always gains at least 1, loser always loses at least 1'],
             ['Maximum', 'No game moves anyone more than 35 points, up or down'],
           ]}

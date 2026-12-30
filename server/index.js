@@ -409,10 +409,13 @@ function computeEloDeltas(winner, loser, winnerScore, loserScore, ctx) {
   const mult = marginMultiplierV2(winnerScore, loserScore) * streakBreakerMultiplier(Math.max(0, -ctx.winnerStreak))
   const rookieFactor = ctx.loserGamesAllTime < ROOKIE_GAMES ? 0.5 : 1
   const streakBonus = Math.floor((Math.max(0, ctx.winnerStreak) + 1) / 5)
-  return {
-    winnerDelta: Math.min(MAX_GAME_CHANGE, Math.max(1, Math.round(up.dr * mult * rookieFactor)) + streakBonus),
-    loserDelta: Math.max(-MAX_GAME_CHANGE, Math.min(-1, Math.round(down.dr * mult))),
+  let winnerDelta = Math.min(MAX_GAME_CHANGE, Math.max(1, Math.round(up.dr * mult * rookieFactor)) + streakBonus)
+  const loserDelta = Math.max(-MAX_GAME_CHANGE, Math.min(-1, Math.round(down.dr * mult)))
+  // Upset: the lower-rated winner never gains less than the favourite loses (rookie half still applies)
+  if (winner.eloRating < loser.eloRating) {
+    winnerDelta = Math.min(MAX_GAME_CHANGE, Math.max(winnerDelta, Math.round(-loserDelta * rookieFactor)))
   }
+  return { winnerDelta, loserDelta }
 }
 
 /**
